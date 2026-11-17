@@ -1,0 +1,16 @@
+# v2 情景记忆 / 检索问答 Web 的额外依赖（Python 3.12，对应 .venv_retrieval）
+#
+# 安装：
+#   python3 -m pip install -r requirements-retrieval.txt
+#
+# 说明：
+# - fastapi/uvicorn/httpx 用于网页端与检索 Web；
+# - torch/transformers 仅在 episodic.embedding.mode=local 时需要；
+#   若使用 HTTP Embedding 或 disabled，可去掉这两项。
+
+-r requirements.txt
+fastapi>=0.110
+uvicorn>=0.27
+httpx>=0.27
+torch>=2.0
+transformers>=4.40

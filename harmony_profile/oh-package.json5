@@ -1,0 +1,13 @@
+{
+  "modelVersion": "5.0.0",
+  "name": "profile_radar",
+  "version": "1.0.0",
+  "description": "HarmonyOS 浅色科技风行为画像可视化",
+  "main": "",
+  "author": "dsh",
+  "license": "Apache-2.0",
+  "dependencies": {},
+  "devDependencies": {
+    "@ohos/hypium": "1.0.19"
+  }
+}

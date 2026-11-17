@@ -1,0 +1,8 @@
+{
+  "string": [
+    { "name": "module_desc", "value": "行为画像与意图可视化" },
+    { "name": "EntryAbility_desc", "value": "画像雷达主界面" },
+    { "name": "EntryAbility_label", "value": "画像雷达" },
+    { "name": "internet_reason", "value": "读取局域网内的画像数据接口" }
+  ]
+}

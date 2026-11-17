@@ -1,0 +1,425 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>情景记忆 · Episodic Memory</title>
+<style>
+:root{
+  --bg:#f4f6fb; --card:#ffffff; --ink:#121826; --muted:#5b6577; --line:#e4e8f0;
+  --accent:#3b5bfd; --accent-soft:#eef1ff; --good:#0f9d58; --warn:#c47a06;
+  --bad:#d93025; --shadow:0 10px 30px rgba(20,32,70,.08); --radius:16px;
+}
+*{box-sizing:border-box}
+html,body{margin:0;padding:0}
+body{background:radial-gradient(1200px 500px at 10% -10%,#e8ecff 0%,transparent 60%),var(--bg);
+  color:var(--ink);font:15px/1.65 system-ui,-apple-system,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif}
+a{color:var(--accent)}
+header{position:sticky;top:0;z-index:20;background:rgba(244,246,251,.86);backdrop-filter:blur(10px);
+  border-bottom:1px solid var(--line)}
+.wrap{max-width:1080px;margin:0 auto;padding:0 22px}
+.head{display:flex;align-items:center;gap:18px;padding:16px 0}
+.brand{display:flex;align-items:center;gap:12px;min-width:0}
+.logo{width:38px;height:38px;border-radius:12px;background:linear-gradient(135deg,#3b5bfd,#8b5cf6);
+  display:grid;place-items:center;color:#fff;font-weight:800;font-size:18px;box-shadow:0 6px 16px rgba(59,91,253,.35)}
+.brand h1{font-size:17px;margin:0;letter-spacing:.2px}
+.brand p{margin:0;font-size:12px;color:var(--muted)}
+.pills{display:flex;gap:8px;margin-left:auto;flex-wrap:wrap;justify-content:flex-end}
+.pill{font-size:12px;color:var(--muted);background:#fff;border:1px solid var(--line);
+  padding:5px 10px;border-radius:999px;white-space:nowrap}
+.pill b{color:var(--ink);font-weight:650}
+.dot{display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--warn);margin-right:5px;vertical-align:1px}
+.dot.ok{background:var(--good)} .dot.bad{background:var(--bad)}
+main{padding:26px 0 80px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);
+  box-shadow:var(--shadow);padding:22px}
+.ask h2{margin:0 0 4px;font-size:20px}
+.ask .sub{margin:0 0 16px;color:var(--muted);font-size:13px}
+textarea{width:100%;min-height:92px;resize:vertical;border:1px solid var(--line);border-radius:12px;
+  padding:14px 16px;font:inherit;color:var(--ink);background:#fbfcff;outline:none;transition:.15s}
+textarea:focus{border-color:#b9c4ff;box-shadow:0 0 0 4px var(--accent-soft);background:#fff}
+.row{display:flex;gap:10px;align-items:center;margin-top:14px;flex-wrap:wrap}
+button{font:inherit;border:0;border-radius:11px;padding:10px 18px;cursor:pointer;transition:.15s}
+button.primary{background:linear-gradient(135deg,#3b5bfd,#6657f5);color:#fff;font-weight:650;
+  box-shadow:0 8px 20px rgba(59,91,253,.28)}
+button.primary:hover{transform:translateY(-1px)}
+button.primary:disabled{opacity:.55;cursor:not-allowed;transform:none;box-shadow:none}
+button.ghost{background:#fff;border:1px solid var(--line);color:var(--muted)}
+select{border:1px solid var(--line);border-radius:10px;padding:9px 12px;background:#fff;font:inherit;color:var(--ink)}
+.hint{font-size:12px;color:var(--muted);margin-left:auto}
+.chips{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
+.chip{font-size:12.5px;border:1px solid #d9e0f5;background:#f8faff;color:#33406a;border-radius:999px;
+  padding:6px 12px;cursor:pointer;transition:.15s}
+.chip:hover{background:var(--accent-soft);border-color:#b9c4ff}
+#progress{display:none;margin-top:18px;padding:16px 18px;border-radius:12px;background:#f7f9ff;
+  border:1px dashed #c9d3f8}
+#progress.show{display:block}
+.spinner{width:18px;height:18px;border:2.5px solid #cdd6ff;border-top-color:var(--accent);
+  border-radius:50%;display:inline-block;vertical-align:-3px;margin-right:9px;animation:spin .9s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+#hintText{color:#33406a;font-weight:600}
+#elapsed{color:var(--muted);font-size:12.5px;margin-left:8px}
+.banner{display:none;margin-top:16px;padding:12px 15px;border-radius:11px;background:#fff1f0;
+  border:1px solid #ffd2cf;color:#a8071a;font-size:13.5px}
+.banner.show{display:block}
+#result{display:none;margin-top:22px}
+#result.show{display:block}
+.answer{font-size:16px;line-height:1.85;white-space:pre-wrap}
+.cite{display:inline-block;font-size:11px;background:var(--accent-soft);color:#2c3fb8;
+  border-radius:6px;padding:0 5px;margin:0 1px;text-decoration:none;vertical-align:1px;font-weight:600}
+.meta{display:flex;gap:8px;flex-wrap:wrap;margin-top:14px}
+.tag{font-size:12px;border-radius:999px;padding:4px 10px;background:#f1f4fb;color:var(--muted);border:1px solid var(--line)}
+.tag.ok{background:#e9f7ef;color:#0b7a43;border-color:#c8ecd8}
+.tag.warn{background:#fff6e5;color:#9a6100;border-color:#f3dfb4}
+.section{margin-top:26px}
+.section h3{font-size:15px;margin:0 0 12px;display:flex;align-items:center;gap:8px}
+.section h3 .bar{width:4px;height:16px;border-radius:2px;background:linear-gradient(180deg,#3b5bfd,#8b5cf6)}
+.gaps{display:flex;gap:8px;flex-wrap:wrap}
+.gap{font-size:12.5px;background:#fff8e8;border:1px solid #f2e2bb;color:#7d5a00;
+  border-radius:9px;padding:6px 10px}
+.timeline{position:relative;margin-left:8px;padding-left:22px}
+.timeline:before{content:"";position:absolute;left:5px;top:4px;bottom:4px;width:2px;
+  background:linear-gradient(180deg,#c9d3f8,#eceffa)}
+.event{position:relative;background:#fff;border:1px solid var(--line);border-radius:13px;
+  padding:15px 16px;margin-bottom:14px}
+.event:before{content:"";position:absolute;left:-23px;top:20px;width:11px;height:11px;border-radius:50%;
+  background:#fff;border:3px solid #5a72f5}
+.event h4{margin:0 0 4px;font-size:15px}
+.event .time{font-size:12px;color:var(--muted);margin-bottom:8px}
+.event .summary{color:#2a3346;font-size:14px}
+.event .conf{float:right;font-size:11px;color:var(--muted);background:#f3f5fa;border-radius:999px;padding:2px 8px}
+.thumbs{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+.thumbs img{width:74px;height:132px;object-fit:cover;border-radius:8px;border:1px solid var(--line);
+  cursor:zoom-in;background:#eef1f7;transition:.15s}
+.thumbs img:hover{transform:translateY(-2px);box-shadow:0 6px 16px rgba(20,32,70,.16)}
+.gallery{display:grid;grid-template-columns:repeat(auto-fill,minmax(112px,1fr));gap:12px}
+.gallery figure{margin:0}
+.gallery img{width:100%;aspect-ratio:9/19.5;object-fit:cover;border-radius:10px;border:1px solid var(--line);
+  cursor:zoom-in;background:#eef1f7;transition:.15s}
+.gallery img:hover{transform:translateY(-2px);box-shadow:0 8px 22px rgba(20,32,70,.16)}
+.gallery figcaption{font-size:11px;color:var(--muted);margin-top:5px;line-height:1.35}
+.rounds details{border:1px solid var(--line);border-radius:11px;padding:10px 14px;margin-bottom:9px;background:#fbfcff}
+.rounds summary{cursor:pointer;font-weight:600;font-size:13.5px}
+.rounds .qlist{margin:9px 0 0;padding-left:18px;color:#33406a;font-size:13px}
+.rounds .stats{font-size:12px;color:var(--muted);margin-top:6px}
+footer{color:var(--muted);font-size:12px;text-align:center;padding:26px 0 40px}
+#modal{position:fixed;inset:0;z-index:60;background:rgba(10,16,32,.72);display:none;
+  align-items:center;justify-content:center;padding:26px}
+#modal.show{display:flex}
+#modal .box{background:#0d1220;border-radius:16px;padding:14px;max-height:92vh;max-width:92vw;
+  display:flex;flex-direction:column;gap:10px;box-shadow:0 30px 80px rgba(0,0,0,.45)}
+#modal img{max-height:76vh;max-width:86vw;object-fit:contain;border-radius:10px;background:#000}
+#modal .cap{color:#cfd6ea;font-size:12.5px;max-width:80vw}
+#modal .close{align-self:flex-end;background:#232b42;color:#dfe5f6;padding:6px 12px;border-radius:8px;font-size:12px}
+@media (max-width:720px){.pills{display:none}.head{padding:12px 0}.card{padding:17px}.answer{font-size:15px}}
+</style>
+</head>
+<body>
+<header>
+  <div class="wrap head">
+    <div class="brand">
+      <div class="logo">E</div>
+      <div><h1>情景记忆</h1><p>截图多索引 · 多轮检索 · 事件重建</p></div>
+    </div>
+    <div class="pills" id="pills">
+      <span class="pill"><span class="dot"></span>连接中…</span>
+    </div>
+  </div>
+</header>
+
+<main class="wrap">
+  <section class="card ask">
+    <h2>回忆一下过去</h2>
+    <p class="sub">用自然语言提问。系统会规划多轮检索、融合多类索引、动态重建事件，并为每条结论标注截图证据。</p>
+    <textarea id="question" placeholder="例如：我之前对机器人公司 EmboMiX 的调研过程是什么？"></textarea>
+    <div class="chips" id="chips"></div>
+    <div class="row">
+      <button class="primary" id="askBtn">开始检索</button>
+      <label class="hint" for="rounds">最多轮数</label>
+      <select id="rounds">
+        <option value="3">3 轮</option>
+        <option value="5" selected>5 轮</option>
+        <option value="2">2 轮</option>
+        <option value="8">8 轮</option>
+      </select>
+      <span class="hint">首次提问会加载向量模型，约 1 分钟</span>
+    </div>
+    <div id="progress"><span class="spinner"></span><span id="hintText">正在准备…</span><span id="elapsed"></span></div>
+    <div class="banner" id="error"></div>
+  </section>
+
+  <section id="result">
+    <div class="card">
+      <div class="section" style="margin-top:0">
+        <h3><span class="bar"></span>回答</h3>
+        <div class="answer" id="answer"></div>
+        <div class="meta" id="meta"></div>
+      </div>
+      <div class="section" id="gapSection" style="display:none">
+        <h3><span class="bar"></span>缺失的信息</h3>
+        <div class="gaps" id="gaps"></div>
+      </div>
+    </div>
+
+    <div class="section" id="eventSection" style="display:none">
+      <h3><span class="bar"></span>重建的事件</h3>
+      <div class="timeline" id="events"></div>
+    </div>
+
+    <div class="section" id="hitSection" style="display:none">
+      <h3><span class="bar"></span>证据截图 <span id="hitCount" class="tag"></span></h3>
+      <div class="gallery" id="hits"></div>
+    </div>
+
+    <div class="section" id="roundSection" style="display:none">
+      <h3><span class="bar"></span>检索过程</h3>
+      <div class="rounds" id="roundsBox"></div>
+    </div>
+  </section>
+  <footer>Episodic Memory v2 · 引用标记 [S:xxxxxx] 可点击查看原图</footer>
+</main>
+
+<div id="modal">
+  <div class="box">
+    <button class="close" id="modalClose">关闭</button>
+    <img id="modalImg" alt="证据截图">
+    <div class="cap" id="modalCap"></div>
+  </div>
+</div>
+
+<script>
+const $ = (sel) => document.querySelector(sel);
+let currentJob = null;
+let pollTimer = null;
+let elapsedTimer = null;
+let hitMap = new Map();
+
+const HINTS = ["规划检索 Query…","多索引检索与 RRF 融合…","分析证据、发现信息缺口…","时间邻域扩展与下一轮检索…","重建事件与时间线…","生成带引用的回答…"];
+
+function esc(text){
+  return String(text ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+}
+function fmt(iso){ if(!iso) return ""; return String(iso).slice(0,19).replace("T"," "); }
+function timeOnly(iso){ return fmt(iso).slice(11,19); }
+
+async function fetchJSON(url, opts){
+  const resp = await fetch(url, opts);
+  if(!resp.ok){
+    let detail = resp.statusText;
+    try{ const data = await resp.json(); detail = data.detail || detail; }catch(e){}
+    throw new Error(detail);
+  }
+  return resp.json();
+}
+
+async function loadStatus(){
+  try{
+    const s = await fetchJSON("/api/status");
+    const shots = s.screenshots?.COMPLETED || 0;
+    const idx = s.index || {};
+    const warm = s.warmup;
+    const warmText = warm === "ready" ? "向量就绪" : warm === "loading" ? "向量加载中" :
+                     warm === "disabled" ? "关键词模式" : warm === "error" ? "向量降级" : "准备中";
+    const warmClass = warm === "ready" ? "ok" : warm === "error" ? "bad" : "";
+    $("#pills").innerHTML = `
+      <span class="pill"><b>${shots}</b> 张截图</span>
+      <span class="pill"><b>${idx.fts_documents || 0}</b> 文档 · <b>${idx.vectors || 0}</b> 向量</span>
+      <span class="pill">模型 <b>${esc((s.models?.llm || "").split(":")[0])}</b></span>
+      <span class="pill"><span class="dot ${warmClass}"></span>${warmText}</span>`;
+  }catch(err){
+    $("#pills").innerHTML = `<span class="pill"><span class="dot bad"></span>服务未连接</span>`;
+  }
+}
+
+async function loadCases(){
+  try{
+    const data = await fetchJSON("/api/cases");
+    const box = $("#chips");
+    box.innerHTML = "";
+    (data.questions || []).forEach(q => {
+      const b = document.createElement("button");
+      b.className = "chip";
+      b.type = "button";
+      b.textContent = q;
+      b.onclick = () => { $("#question").value = q; $("#question").focus(); };
+      box.appendChild(b);
+    });
+  }catch(e){}
+}
+
+function showError(msg){
+  const el = $("#error");
+  el.textContent = msg || "";
+  el.classList.toggle("show", !!msg);
+}
+
+function setBusy(busy){
+  $("#askBtn").disabled = busy;
+  $("#askBtn").textContent = busy ? "检索中…" : "开始检索";
+}
+
+function startProgress(){
+  $("#progress").classList.add("show");
+  $("#result").classList.remove("show");
+  showError("");
+  setBusy(true);
+  const started = Date.now();
+  let i = 0;
+  $("#hintText").textContent = HINTS[0];
+  clearInterval(elapsedTimer);
+  elapsedTimer = setInterval(() => {
+    $("#elapsed").textContent = `已用 ${Math.round((Date.now()-started)/1000)} 秒`;
+  }, 1000);
+  clearInterval(pollTimer);
+  pollTimer = setInterval(() => { i = (i+1) % HINTS.length; $("#hintText").textContent = HINTS[i]; }, 3500);
+}
+function stopProgress(){
+  clearInterval(pollTimer); clearInterval(elapsedTimer);
+  $("#progress").classList.remove("show");
+  setBusy(false);
+}
+
+function citationHTML(text){
+  const safe = esc(text);
+  return safe.replace(/\[S:([0-9a-fA-F]{6})\]/g, (match, suffix) => {
+    const sid = hitMap.get(suffix.toLowerCase());
+    if(!sid) return match;
+    return `<a class="cite" href="#" data-sid="${esc(sid)}">[S:${suffix}]</a>`;
+  }).replace(/\n/g, "<br>");
+}
+
+function openModal(src, caption){
+  $("#modalImg").src = src;
+  $("#modalCap").textContent = caption || "";
+  $("#modal").classList.add("show");
+}
+
+function bindCites(){
+  document.querySelectorAll(".cite").forEach(a => {
+    a.addEventListener("click", (ev) => {
+      ev.preventDefault();
+      const sid = a.dataset.sid;
+      const item = Array.from(document.querySelectorAll(".gallery figure")).find(f => f.dataset.sid === sid);
+      const cap = item ? item.dataset.cap : "";
+      openModal(`/api/shot/${sid}/image`, cap);
+    });
+  });
+}
+
+function render(data){
+  hitMap = new Map();
+  (data.hits || []).forEach(h => hitMap.set(h.screenshot_id.slice(-6), h.screenshot_id));
+
+  $("#answer").innerHTML = citationHTML(data.answer || "（无回答）");
+  const calls = data.calls || {};
+  const meta = [];
+  meta.push(`<span class="tag ${data.sufficient ? "ok" : "warn"}">${data.sufficient ? "证据充分" : "部分证据"}</span>`);
+  meta.push(`<span class="tag">${data.rounds.length} 轮检索</span>`);
+  meta.push(`<span class="tag">${(data.hits || []).length} 条证据</span>`);
+  meta.push(`<span class="tag">${data.events.length} 个事件</span>`);
+  meta.push(`<span class="tag">${data.elapsed_s}s · ${calls.calls || 0} 次模型调用</span>`);
+  $("#meta").innerHTML = meta.join("");
+
+  const gaps = data.gaps || [];
+  $("#gapSection").style.display = gaps.length ? "" : "none";
+  $("#gaps").innerHTML = gaps.map(g => `<span class="gap">${esc(g)}</span>`).join("");
+
+  const events = data.events || [];
+  $("#eventSection").style.display = events.length ? "" : "none";
+  $("#events").innerHTML = events.map(ev => {
+    const thumbs = (ev.screenshots || []).slice(0, 8).map(s =>
+      `<img src="${s.thumb}" loading="lazy" title="${esc(s.captured_at)}" data-sid="${esc(s.screenshot_id)}">`).join("");
+    return `<div class="event">
+      <span class="conf">置信度 ${(ev.confidence*100).toFixed(0)}%</span>
+      <h4>${esc(ev.title)}</h4>
+      <div class="time">${fmt(ev.start_time)} – ${timeOnly(ev.end_time)}</div>
+      <div class="summary">${esc(ev.summary)}</div>
+      <div class="thumbs">${thumbs}</div>
+    </div>`;
+  }).join("");
+  $("#events").querySelectorAll("img").forEach(img => {
+    img.onclick = () => openModal(`/api/shot/${img.dataset.sid}/image`, img.title);
+  });
+
+  const hits = data.hits || [];
+  $("#hitSection").style.display = hits.length ? "" : "none";
+  $("#hitCount").textContent = `${hits.length} 条`;
+  $("#hits").innerHTML = hits.map(h => {
+    const cap = `${fmt(h.captured_at)} · ${h.app || "未知应用"} · ${(h.summary || "").slice(0, 70)}`;
+    return `<figure data-sid="${esc(h.screenshot_id)}" data-cap="${esc(cap)}">
+      <img src="${h.thumb}" loading="lazy" alt="">
+      <figcaption>${esc(fmt(h.captured_at).slice(5,16))}<br>${esc(h.app || "")}</figcaption>
+    </figure>`;
+  }).join("");
+  $("#hits").querySelectorAll("figure").forEach(fig => {
+    fig.querySelector("img").onclick = () => openModal(`/api/shot/${fig.dataset.sid}/image`, fig.dataset.cap);
+  });
+
+  const rounds = data.rounds || [];
+  $("#roundSection").style.display = rounds.length ? "" : "none";
+  $("#roundsBox").innerHTML = rounds.map(r => {
+    const queries = (r.queries || []).map(q =>
+      `<li>${esc(q.query)} <span style="color:#7b86a0">[${esc((q.indexes||[]).join(","))}]</span></li>`).join("");
+    const st = r.stats || {};
+    return `<details ${r.round === 1 ? "open" : ""}>
+      <summary>第 ${r.round} 轮 · 新增 ${st.new ?? 0} · 扩展 ${st.expanded ?? 0} · 累计 ${st.total ?? 0}</summary>
+      <ol class="qlist">${queries}</ol>
+      <div class="stats">${esc(r.reason || "")}</div>
+    </details>`;
+  }).join("");
+
+  bindCites();
+  $("#result").classList.add("show");
+}
+
+async function pollJob(jobId){
+  const job = await fetchJSON(`/api/jobs/${jobId}`);
+  if(job.status === "done"){
+    stopProgress();
+    if(job.result){ render(job.result); }
+    else { showError("任务完成但没有结果"); }
+    return;
+  }
+  if(job.status === "error"){
+    stopProgress();
+    showError(job.error || "检索失败");
+    return;
+  }
+  if(job.status === "running"){
+    $("#hintText").textContent = HINTS[Math.min(3, HINTS.length-1)];
+  }
+  setTimeout(() => pollJob(jobId), 1400);
+}
+
+async function ask(){
+  const question = $("#question").value.trim();
+  if(question.length < 2){ showError("请输入问题"); return; }
+  startProgress();
+  try{
+    const rounds = parseInt($("#rounds").value, 10);
+    const data = await fetchJSON("/api/ask", {
+      method: "POST",
+      headers: {"Content-Type":"application/json"},
+      body: JSON.stringify({question, max_rounds: rounds})
+    });
+    currentJob = data.job_id;
+    pollJob(data.job_id);
+  }catch(err){
+    stopProgress();
+    showError(`提交失败：${err.message}`);
+  }
+}
+
+$("#askBtn").onclick = ask;
+$("#question").addEventListener("keydown", (e) => {
+  if((e.metaKey || e.ctrlKey) && e.key === "Enter"){ ask(); }
+});
+$("#modalClose").onclick = () => $("#modal").classList.remove("show");
+$("#modal").addEventListener("click", (e) => { if(e.target === $("#modal")) $("#modal").classList.remove("show"); });
+document.addEventListener("keydown", (e) => { if(e.key === "Escape") $("#modal").classList.remove("show"); });
+
+loadStatus();
+loadCases();
+</script>
+</body>
+</html>

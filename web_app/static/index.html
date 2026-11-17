@@ -1,0 +1,323 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#101a2e">
+  <title>近期行为检索问答</title>
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/static/styles.css?v=20261111d">
+</head>
+<body>
+  <div id="app">
+    <aside id="sidebar" aria-label="会话列表">
+      <div class="side-brand">
+        <div class="logo">行</div>
+        <div style="flex:1;min-width:0">
+          <h1>近期行为检索</h1>
+          <p>手机记录 · 单用户 · 本地模型</p>
+        </div>
+        <button class="side-close" id="sidebar-close" aria-label="关闭会话栏">×</button>
+      </div>
+      <div class="side-section">
+        <span>会话</span>
+        <button class="btn-new" id="new-conversation">＋ 新对话</button>
+      </div>
+      <div id="conversation-list"></div>
+      <div class="side-foot">
+        数据源 <b id="side-source">加载中</b><br>
+        向量 <b id="side-vector">加载中</b><br>
+        <span id="side-model"></span>
+      </div>
+    </aside>
+    <div class="overlay" id="sidebar-overlay"></div>
+
+    <main>
+      <header class="app-header">
+        <button class="hamburger" id="menu-button" aria-label="打开会话栏">☰</button>
+        <div class="header-title">
+          <h2 id="conversation-title">新的查询</h2>
+          <p id="header-subtitle">只读对接事件库 · 证据来自原始截图</p>
+        </div>
+        <div class="header-badges">
+          <span class="badge optional" id="badge-source"><span class="dot"></span><span>源库</span></span>
+          <span class="badge optional" id="badge-watermark"><span class="dot"></span><span>水位</span></span>
+          <span class="badge" id="badge-model"><span class="dot"></span><span>模型</span></span>
+          <button class="btn ghost" id="refresh-button" title="刷新当前会话">刷新</button>
+        </div>
+      </header>
+      <div id="notice"></div>
+
+      <nav class="view-tabs" id="view-tabs" aria-label="页面视图">
+        <button class="view-tab active" data-view="chat">问答</button>
+        <button class="view-tab" data-view="profile">画像</button>
+        <button class="view-tab" data-view="intent">当前意图</button>
+      </nav>
+
+      <div class="view-panel active" id="chat-view">
+      <section id="chat-scroll" aria-live="polite">
+        <div class="chat-inner" id="chat-inner">
+          <div class="empty-state" id="empty-state">
+            <div class="big">🔎</div>
+            <h3>问一段近期行为，给出可核对的证据</h3>
+            <p>例如“最近24小时我看了哪些内容”“最近一次发送会议安排是什么时候”。回答会先给事件卡，再用截图核对；找不到时会说明已查范围，不会把未找到说成从未发生。</p>
+            <div class="examples" id="examples"></div>
+            <div class="scope-summary" id="scope-summary">正在读取源库与索引状态…</div>
+          </div>
+          <div id="messages"></div>
+        </div>
+      </section>
+
+      <div id="filter-bar">
+        <div class="chips" id="preset-chips">
+          <button class="chip active" data-preset="24h">最近24小时</button>
+          <button class="chip" data-preset="30m">刚才30分钟</button>
+          <button class="chip" data-preset="today">今天</button>
+          <button class="chip" data-preset="yesterday">昨天</button>
+          <button class="chip" data-preset="all">全部</button>
+          <button class="chip" data-preset="custom" id="custom-chip">自定义…</button>
+        </div>
+        <select class="device-select" id="device-select" aria-label="设备">
+          <option value="">当前设备</option>
+        </select>
+        <div class="filter-meta">
+          <span>实际范围 <b id="effective-range">—</b></span>
+          <span id="index-meta">—</span>
+        </div>
+      </div>
+      <div class="custom-range" id="custom-range">
+        <input type="datetime-local" id="range-start" aria-label="开始时间">
+        <span>至</span>
+        <input type="datetime-local" id="range-end" aria-label="结束时间">
+        <button class="btn primary" id="range-apply">应用</button>
+        <button class="btn" id="range-cancel">取消</button>
+        <span class="hint">按 Asia/Shanghai 解释；结束时间不含。</span>
+      </div>
+
+      <div id="composer">
+        <div class="scope-line">
+          <span>范围 <b id="scope-text">最近24小时</b></span>
+          <span>设备 <b id="scope-device">当前设备</b></span>
+          <span id="scope-extra"></span>
+        </div>
+        <div class="composer-inner">
+          <textarea id="question" rows="1" placeholder="问一个近期行为问题，例如：最近一次发送会议安排是什么时候？" maxlength="2000"></textarea>
+          <div class="composer-side">
+            <button class="btn-send" id="send-button" aria-label="发送">↑</button>
+          </div>
+        </div>
+        <div class="composer-tools">
+          <button id="statement-button">＋ 用户补充（不计入行为索引）</button>
+          <span class="spacer"></span>
+          <span id="composer-hint">Enter 发送 · Shift+Enter 换行</span>
+        </div>
+      </div>
+      </div>
+
+      <section id="profile-view" class="view-panel" aria-label="画像">
+        <div class="profile-toolbar">
+          <div class="chips" id="profile-presets">
+            <button class="chip active" data-preset="24h">最近24小时</button>
+            <button class="chip" data-preset="30m">刚才30分钟</button>
+            <button class="chip" data-preset="today">今天</button>
+            <button class="chip" data-preset="yesterday">昨天</button>
+            <button class="chip" data-preset="all">全部</button>
+            <button class="chip" data-preset="custom" id="profile-custom-chip">自定义…</button>
+          </div>
+          <select class="device-select" id="profile-device" aria-label="画像设备">
+            <option value="">当前设备</option>
+          </select>
+          <button class="btn primary" id="profile-analyze">分析此范围</button>
+          <button class="btn" id="profile-refresh">刷新</button>
+          <span class="spacer"></span>
+          <span class="small muted" id="profile-watermark">—</span>
+        </div>
+        <div class="custom-range" id="profile-custom-range">
+          <input type="datetime-local" id="profile-range-start" aria-label="画像开始时间">
+          <span>至</span>
+          <input type="datetime-local" id="profile-range-end" aria-label="画像结束时间">
+          <button class="btn primary" id="profile-range-apply">应用</button>
+          <button class="btn" id="profile-range-cancel">取消</button>
+        </div>
+        <div id="profile-notice"></div>
+        <div id="profile-progress" class="profile-progress" hidden></div>
+        <div id="profile-content" class="profile-content" data-testid="profile-content">
+          <div class="empty-state small">
+            <h3>画像与意图</h3>
+            <p>按当前时间/设备范围从已确认事实推断；默认最近24小时。数据不在当前时段时可切到“全部”或自定义历史范围。未达门槛的结论只作候选，不冒充确定结论。</p>
+          </div>
+        </div>
+      </section>
+
+      <section id="intent-view" class="view-panel" aria-label="当前意图">
+        <div class="profile-toolbar">
+          <div class="chips" id="intent-presets">
+            <button class="chip active" data-preset="24h">最近24小时</button>
+            <button class="chip" data-preset="30m">刚才30分钟</button>
+            <button class="chip" data-preset="today">今天</button>
+            <button class="chip" data-preset="yesterday">昨天</button>
+            <button class="chip" data-preset="all">全部</button>
+          </div>
+          <button class="btn" id="intent-refresh">刷新</button>
+          <span class="spacer"></span>
+          <span class="small muted" id="intent-watermark">—</span>
+        </div>
+        <div id="intent-notice"></div>
+        <div id="intent-content" class="profile-content" data-testid="intent-content"></div>
+      </section>
+    </main>
+  </div>
+
+  <!-- 事件详情 -->
+  <div class="modal" id="event-modal" role="dialog" aria-modal="true" aria-labelledby="event-modal-title">
+    <div class="modal-card">
+      <div class="modal-head">
+        <h3 id="event-modal-title">事件详情</h3>
+        <button class="modal-close" data-close="event-modal" aria-label="关闭">×</button>
+      </div>
+      <div class="modal-body" id="event-modal-body"></div>
+    </div>
+  </div>
+
+  <!-- 截图查看器 -->
+  <div class="modal" id="viewer-modal" role="dialog" aria-modal="true" aria-label="截图查看器">
+    <div class="viewer-card">
+      <div class="viewer-head">
+        <div class="info" id="viewer-info">—</div>
+        <div class="viewer-tools">
+          <button class="icon-btn" id="viewer-zoom-out" title="缩小">−</button>
+          <button class="icon-btn" id="viewer-zoom-reset" title="重置">1:1</button>
+          <button class="icon-btn" id="viewer-zoom-in" title="放大">＋</button>
+          <button class="icon-btn" data-close="viewer-modal" title="关闭">×</button>
+        </div>
+      </div>
+      <div class="viewer-stage" id="viewer-stage">
+        <img id="viewer-image" alt="证据截图">
+      </div>
+      <div class="viewer-thumbs" id="viewer-thumbs"></div>
+      <div class="viewer-foot">
+        <button class="btn ghost" id="viewer-prev">← 上一张</button>
+        <button class="btn ghost" id="viewer-next">下一张 →</button>
+        <span class="spacer"></span>
+        <span id="viewer-meta"></span>
+        <button class="btn" id="viewer-original">加载原图</button>
+        <button class="btn ghost" id="viewer-all">全部截图</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 反馈 -->
+  <div class="modal" id="feedback-modal" role="dialog" aria-modal="true" aria-labelledby="feedback-title">
+    <div class="modal-card" style="max-width:560px">
+      <div class="modal-head">
+        <h3 id="feedback-title">标错 / 补充</h3>
+        <button class="modal-close" data-close="feedback-modal" aria-label="关闭">×</button>
+      </div>
+      <div class="modal-body">
+        <p class="small muted" style="margin-top:0">反馈进入待复核，不会覆盖源事件或历史回答；行为检索仍以事件库为准。</p>
+        <div class="form-row">
+          <label for="feedback-kind">类型</label>
+          <select id="feedback-kind">
+            <option value="correction">标错（主体/动作/事实）</option>
+            <option value="supplement">补充说明</option>
+            <option value="citation">引用/截图不对应</option>
+            <option value="other">其他</option>
+          </select>
+        </div>
+        <div class="form-row">
+          <label for="feedback-comment">说明</label>
+          <textarea id="feedback-comment" placeholder="例如：这条是对方发送，不是机主发送；截图里没有完成页。"></textarea>
+        </div>
+        <div class="form-row">
+          <label for="feedback-suggested">建议改写（可选）</label>
+          <textarea id="feedback-suggested" style="min-height:60px" placeholder="希望记录/回答改成什么"></textarea>
+        </div>
+        <div class="modal-actions">
+          <button class="btn" data-close="feedback-modal">取消</button>
+          <button class="btn primary" id="feedback-submit">提交待复核</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 用户补充 -->
+  <div class="modal" id="statement-modal" role="dialog" aria-modal="true" aria-labelledby="statement-title">
+    <div class="modal-card" style="max-width:560px">
+      <div class="modal-head">
+        <h3 id="statement-title">补充一条用户陈述</h3>
+        <button class="modal-close" data-close="statement-modal" aria-label="关闭">×</button>
+      </div>
+      <div class="modal-body">
+        <p class="small muted" style="margin-top:0">保存为“用户陈述”，只用于对话理解，不写入行为索引；回答采用时会标注“按你补充的信息”。</p>
+        <div class="form-row">
+          <label for="statement-text">补充内容</label>
+          <textarea id="statement-text" placeholder="例如：早上那段是我在帮同事查资料，不是我自己要买。"></textarea>
+        </div>
+        <div class="modal-actions">
+          <button class="btn" data-close="statement-modal">取消</button>
+          <button class="btn primary" id="statement-submit">保存补充</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 确认 -->
+  <div class="modal" id="confirm-modal" role="dialog" aria-modal="true" aria-labelledby="confirm-title">
+    <div class="modal-card" style="max-width:440px">
+      <div class="modal-head">
+        <h3 id="confirm-title">确认</h3>
+        <button class="modal-close" data-close="confirm-modal" aria-label="关闭">×</button>
+      </div>
+      <div class="modal-body">
+        <p id="confirm-text" style="margin-top:0"></p>
+        <div class="modal-actions">
+          <button class="btn" data-close="confirm-modal">取消</button>
+          <button class="btn danger" id="confirm-ok">删除</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="modal" id="profile-detail-modal" role="dialog" aria-modal="true" aria-labelledby="profile-detail-title">
+    <div class="modal-card" style="max-width:900px">
+      <div class="modal-head">
+        <h3 id="profile-detail-title">画像结论详情</h3>
+        <button class="modal-close" data-close="profile-detail-modal" aria-label="关闭">×</button>
+      </div>
+      <div class="modal-body" id="profile-detail-body"></div>
+    </div>
+  </div>
+
+  <div class="modal" id="memory-modal" role="dialog" aria-modal="true" aria-labelledby="memory-title">
+    <div class="modal-card" style="max-width:600px">
+      <div class="modal-head">
+        <h3 id="memory-title">记住一条独立记忆</h3>
+        <button class="modal-close" data-close="memory-modal" aria-label="关闭">×</button>
+      </div>
+      <div class="modal-body">
+        <p class="small muted" style="margin-top:0">只有你明确点击“记住”才保存为独立用户记忆；普通聊天不会变成画像事实。记忆与截图行为证据分开显示，可随时撤销。</p>
+        <div class="form-row">
+          <label for="memory-statement">要记住的内容</label>
+          <textarea id="memory-statement" placeholder="例如：记住我最近在准备周五的项目例会汇报，不想买新车。"></textarea>
+        </div>
+        <div class="form-row">
+          <label for="memory-from">生效起点（可选）</label>
+          <input type="datetime-local" id="memory-from">
+        </div>
+        <div class="form-row">
+          <label for="memory-to">生效结束（可选）</label>
+          <input type="datetime-local" id="memory-to">
+        </div>
+        <div class="modal-actions">
+          <button class="btn" data-close="memory-modal">取消</button>
+          <button class="btn primary" id="memory-submit">记住</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div id="toast" role="status"></div>
+  <script type="module" src="/static/app.js?v=20261111d"></script>
+  <script type="module" src="/static/profile.js?v=20261111b"></script>
+</body>
+</html>

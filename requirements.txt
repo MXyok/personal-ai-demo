@@ -1,0 +1,13 @@
+# Python 依赖（WSL 环境实测可用版本）
+#
+# 说明：本项目的 OCR 与 VLM 都通过 HTTP 调用远程服务完成，本地不需要
+# torch / paddle / transformers 等推理框架，只需要轻量的 HTTP 与图像处理库。
+#
+# 安装：
+#   python3 -m pip install --user -r requirements.txt
+
+Pillow>=10.0          # 图片读取与分辨率缩放（发送前减半）
+requests>=2.28        # 调用远程 OCR / VLM 服务
+PyYAML>=6.0           # 读取 config/config.yaml
+rich>=13.0            # 终端动态进度条（缺失时自动降级为逐条日志）
+numpy>=1.24          # SSIM 计算（tools/ssim.py 纯 numpy 实现，无需 scikit-image）

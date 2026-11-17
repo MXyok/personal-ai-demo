@@ -1,0 +1,362 @@
+# 批量截图 OCR + VLM 知识提取系统 配置文件
+#
+# 说明：
+# * 服务地址、模型名等也可以通过环境变量覆盖（见各段 endpoint_env / model_env），
+#   便于在不同机器上复用而不改代码。
+# * 图片缩放：scale 为发送前在本机做的重采样比例，0.5 表示分辨率减半（宽高各一半，
+#   像素总数变为 1/4）。缩放只发生在内存中，不修改 data/raw_img 下的原始图片。
+#   - ocr.scale 默认 1.0：实测分辨率减半会让 OCR 丢失约 30% 的文字（同一张截图
+#     271 字 → 190 字），而 OCR 单张耗时仅 0.3~0.5 秒，因此 OCR 使用原分辨率。
+#   - vlm.scale 默认 0.5：按 图片解析.md 优化建议 1 对送入 VLM 的图片做分辨率减半，
+#     视觉 token 由约 4400 降到约 1100，单张推理时间显著下降；文字精度由 OCR 全文补足。
+#   如需对两路都严格减半，把 ocr.scale 改成 0.5 即可。
+
+paths:
+  raw_img: data/raw_img
+  ocr_result: data/ocr_result
+  vlm_result: data/vlm_result
+  manifest: data/processing_manifest.jsonl
+  log: logs/process.log
+  prompt: prompts/vlm_knowledge_extraction.md
+
+ocr:
+  engine: ppocrv5_http          # 远程 PP-OCRv5 服务（http://192.168.0.215:11433）
+  endpoint: http://192.168.0.215:11433
+  endpoint_env: OCR_SERVICE_URL
+  scale: 1.0
+  jpeg_quality: 90
+  include_polygons: true
+  max_side: 0                   # 0 表示不限制
+  timeout: 120
+  max_retries: 3
+  retry_backoff: 2.0
+  # 多进程并发请求数：每个进程独立调用同一个 OCR 服务地址（endpoint），
+  # 不做多地址分流，服务端看到的请求来源 IP 一致。1 表示退回逐张串行。
+  max_concurrency: 4
+
+vlm:
+  engine: ollama_qwen3vl        # 远程 Ollama + qwen3-vl-8b-local:latest
+  endpoint: http://192.168.0.215:11434
+  endpoint_env: VLM_SERVICE_URL
+  model: qwen3-vl-8b-local:latest
+  model_env: VLM_MODEL
+  scale: 0.5
+  jpeg_quality: 90
+  max_side: 0
+  timeout: 300
+  max_retries: 3
+  retry_backoff: 3.0
+  # 多进程并发请求数：所有进程都请求下面同一个 endpoint，不做代理轮换，
+  # 出口 IP 一致；单机 GPU 推理吞吐有限时建议 2~4，1 表示逐张串行。
+  max_concurrency: 4
+  temperature: 0.2
+  top_p: 0.9
+  repeat_penalty: 1.05
+  num_predict: 300              # 图片解析.md：单张输出 ≤300 tokens（建议 100~200）
+  repair_overlong: true         # 顶到上限/被截断时，追加一次“压缩到 200 tokens 以内”的调用
+  num_ctx: 8192
+  keep_alive: 30m
+
+pipeline:
+  recursive: true
+  resume: true
+  batch_size: 1
+  save_after_each_image: true
+  limit: 0                      # 0 表示不限制，>0 时只处理前 N 张（调试用）
+  progress: auto                # auto | bar | log
+
+# 锁屏筛选（规划.md 第 1 步）：参考截图 vs 图库逐张算 SSIM，把锁屏界面剔除。
+# ssim > threshold 的图片按 action 处理：
+#   delete  = 直接删除（默认；不可恢复，先看 filter_removed.csv 可核对清单）
+#   move    = 移到 destination 隔离目录（可恢复）
+#   dry-run = 只预演并输出清单，不动文件
+# 已有分数 CSV 时默认复用（reuse_scores），没有或图片有变化时用 --recompute-ssim 重算。
+filter:
+  reference: data/截图参考.jpg
+  threshold: 0.48
+  action: delete
+  destination: data/filtered_lockscreen
+  scores_csv: data/ssim_result/ssim_scores.csv
+  reuse_scores: true
+  report: data/filter_report.json
+  removed_csv: data/filter_removed.csv
+  scale: 0.5                    # 1.0=原分辨率；0.5 可显著加速
+  jobs: 8                       # SSIM 并行进程数
+  window: 11                    # 高斯窗（奇数）
+  sigma: 1.5
+  color: false                  # true=RGB 三通道平均，默认灰度
+  recursive: false
+
+output:
+  language: zh-CN
+  format: plain_text             # 单段中文自然语言（图片解析.md §四）
+  comment_footer: false          # 默认不写溯源注释，保持文件只有一段描述
+
+# 事件阶段：正式实现使用 SQLite 事件库；clips/output/prompt 等键保留给原型片段回归。
+events:
+  # 原型片段回归入口（--event-set / --clip），行为保持不变。
+  clips: data/event_annotations/clips
+  output: data/event_results_v2_final
+  prompt: prompts/event_aggregation.md
+  temperature: 0.0
+  max_tokens: 640
+  repair_retries: 2
+  recent_events: 10
+  # 正式事件聚合：单设备时间流、SQLite 业务状态、独立原图证据池。
+  store: data/event_store/events.sqlite3
+  evidence_root: data/event_store/evidence
+  derived_root: data/event_store/derived
+  export_root: data/event_store/exports
+  aggregation_prompt: prompts/event_aggregation_v2.md
+  summary_prompt: prompts/event_summary_v2.md
+  image_scale: 0.5
+  image_quality: 90
+  max_images_per_request: 2
+  pending_changed_threshold: 10
+  default_timezone: Asia/Shanghai
+  context:
+    core_facts: 12
+    recent_facts: 8
+    history_candidates: 5
+    pending_trajectory: 24
+    num_ctx: 8192
+    max_chars: 5000
+    summary_max_chars: 3500
+  inference:
+    max_output_tokens: 1800
+    temperature: 0.0
+    transport_retries: 3
+    format_repair_retries: 2
+    total_calls_per_step: 6
+    timeout_seconds: 300
+    # 检索问答（M4）：后台事件聚合的所有 VLM 调用也经过同一优先队列。
+    # 留空则保持直连 Ollama（仅用于隔离调试，不满足共享调度验收）。
+    scheduler_url: http://127.0.0.1:8766
+    scheduler_priority: background
+  evidence:
+    app_adapters: []
+    outgoing_bubbles: true
+  database:
+    journal_mode: DELETE
+    busy_timeout_ms: 5000
+    lease_seconds: 120
+  export:
+    flush_on_event_close: true
+    open_event_batch_frames: 100
+  summary:
+    max_sentences: 3
+
+event_validation:
+  clips: data/event_validation/clips
+  output: data/event_validation/results
+
+# ---------------------------------------------------------------------------
+# 用户近期行为检索与问答 Web（新增，2026-11-11）
+# 源事件库只读；索引、会话、引用、反馈写在数据/检索库，不写源库。
+# ---------------------------------------------------------------------------
+retrieval:
+  source_db: data/event_store/events.sqlite3
+  # 上游因传输层接入调度器被判定为 semantic_config_changed，于 2026-11-11 02:14 UTC
+  # 从流首开始重算新版本。重算完成前，检索固定使用最后完整版本并明确标注，
+  # 不改写源库、不把重算中的空版本冒充当前手机源。
+  source_run_id: run-de1fcaea106844d1
+  source_label: "phone-01 历史完整版本（截至 2026-11-10 15:16；新版本重算中）"
+  is_acceptance_fixture: false
+  state_db: data/retrieval/retrieval.sqlite3
+  thumbnails_dir: data/retrieval/thumbnails
+  timezone: Asia/Shanghai
+  # 当前唯一用户的默认设备；必须与源库 streams.device_id 一致。
+  default_device_id: phone-01
+  default_recent_hours: 24
+  just_now_minutes: 30
+  page_size: 10
+  # 数据量只有数百单元：最近一次查询对范围内全部单元打分，不做 Top-K 截断。
+  lexical_top_k: 1000
+  vector_top_k: 1000
+  rrf_rank_constant: 60
+  min_semantic_score: 0.30
+  strong_semantic_score: 0.52
+  latest_semantic_score: 0.92
+  min_lexical_overlap: 0.5
+  max_cards: 500
+  embedding:
+    model: Qwen/Qwen3-Embedding-0.6B
+    download_source: modelscope
+    model_path: models/Qwen3-Embedding-0.6B
+    # ModelScope 文件 API 中 model.safetensors 的提交 SHA（2026-11-11 下载）
+    revision: 5092237580d1545d466a2d454c09f18181c341ec
+    local_files_only: true
+    # RTX 4090 可用时本地编码走 GPU；torch 无 CUDA 时加载器明确降级 CPU。
+    device: cuda
+    dtype: float32
+    normalize: true
+    max_length: 512
+    batch_size: 8
+    query_instruction: "Given a user's question, retrieve screenshots and behavior records that answer it."
+  vlm:
+    model: qwen3-vl-8b-local:latest
+    base_url: http://192.168.0.215:11434
+    num_ctx: 8192
+    temperature: 0.0
+    max_images: 2
+    image_scale: 0.5
+    image_quality: 90
+    timeout_seconds: 90
+    num_predict: 700
+  index_poll_seconds: 2
+  first_cards_target_seconds: 3
+  complete_answer_target_seconds: 15
+  answer_timeout_seconds: 60
+
+# ---------------------------------------------------------------------------
+# 画像层与意图推断（2026-11-11 新增）
+# 独立 profile_* 表写入 retrieval.state_db；源事件库只读。首版不要求跨天。
+# 证据计数：同一事件/接续链去重，30 分钟固定起点窗口内重复打开同一对象合并。
+# ---------------------------------------------------------------------------
+profile:
+  enabled: true
+  rules_version: profile-rules-v2
+  dedupe_window_minutes: 30
+  thresholds:
+    interest: 3
+    preference: 3
+    pattern: 3
+    intent: 1
+  verification:
+    enabled: true
+    # 每个有支持结论最多核验 3 个支持单元；每次 VLM 最多两张截图。
+    max_units: 3
+    max_images: 2
+    timeout_seconds: 120
+  vlm:
+    # 概念命名、意图结论由指定 8B VLM 参与；失败时保留候选并记录覆盖，不伪造升级。
+    cluster_label: true
+    intent_inference: true
+    num_ctx: 8192
+    num_predict: 700
+    temperature: 0.0
+  jobs:
+    poll_seconds: 2
+    max_retries: 2
+    # 源版本/事实变化检查周期；变化时先标记待更新，再排队增量分析。
+    watcher_seconds: 15
+    auto_build: true
+    # 部署时预构建全部已有记录；产品默认时间语义仍是最近 24 小时。
+    initial_preset: all
+  on_demand:
+    max_cards: 8
+    max_images: 2
+    timeout_seconds: 60
+  answer_prompt: prompts/retrieval_answer_v2.md
+  feature_prompt: prompts/profile_feature_v1.md
+  intent_prompt: prompts/profile_intent_v1.md
+  verify_prompt: prompts/profile_verify_v2.md
+
+scheduler:
+  host: 127.0.0.1
+  port: 8766
+  db: data/retrieval/scheduler.sqlite3
+  ollama_url: http://192.168.0.215:11434
+  model: qwen3-vl-8b-local:latest
+  concurrency: 1
+  lease_seconds: 300
+  request_timeout_seconds: 300
+
+web:
+  host: 0.0.0.0
+  # WSL 监听 8768，由 Windows 用户态 TCP 代理在 8765 暴露到局域网（WSL mirrored
+  # 模式下 Windows 不能直接把 WSL 的 8765 绑到 LAN；proxy 脚本见 scripts/）。
+  port: 8768
+  log: logs/retrieval_web.log
+  scheduler_url: http://127.0.0.1:8766
+
+# ---------------------------------------------------------------------------
+# v2 情景记忆（Iterative Retrieval-driven Episodic Memory，2026-11-17 新增）
+# 截图级多索引 + 多轮迭代检索 + 事件动态重建；独立数据库，不改动既有归档与语料。
+# ---------------------------------------------------------------------------
+episodic:
+  db: data/episodic/episodic.sqlite3
+  screenshots_root: data/raw_img
+  ocr_root: data/ocr_result
+  description_root: data/vlm_result
+  device_id: phone-01
+  timezone: Asia/Shanghai
+  log: logs/episodic.log
+  prompts_dir: prompts/episodic
+  llm:
+    # 复用项目既有 Ollama 文本/多模态接口（不新起推理服务）。
+    base_url: http://192.168.0.215:11434
+    model: qwen3-vl-8b-local:latest
+    api_style: ollama          # ollama=/api/chat；openai=/v1/chat/completions
+    timeout: 300
+    max_retries: 2
+    keep_alive: 30m
+    temperature: 0.0
+    max_output_tokens: 1800
+    format_repair_retries: 2
+  vision:
+    base_url: http://192.168.0.215:11434
+    model: qwen3-vl-8b-local:latest
+    api_style: ollama
+    timeout: 300
+    max_retries: 2
+    image_scale: 0.5
+    image_quality: 90
+    num_predict: 900
+  embedding:
+    # local = 复用项目既有的 Qwen3-Embedding-0.6B（检索 Web 已在用）；
+    # http = 外部 Embedding API（OpenAI 兼容 /v1/embeddings）；disabled = 只做关键词检索。
+    mode: local
+    base_url: ""
+    model: Qwen/Qwen3-Embedding-0.6B
+    batch_size: 8
+  ingestion:
+    structure_existing: false
+    structure_limit: 0
+    max_ocr_chars: 2000
+  retrieval:
+    max_rounds: 5
+    max_queries_per_round: 8
+    top_k_per_query: 20
+    max_total_candidates: 500
+    max_stalled_rounds: 2
+    max_repeated_queries: 2
+    rrf_k: 60
+    semantic_min_score: 0.25
+    evidence_prompt_limit: 30
+    sufficiency_threshold: 0.75
+  temporal:
+    expansion_seconds: 15
+    second_hop: true
+    second_hop_seconds: 60
+    second_hop_min_overlap: 0.5
+    # 只从高相关命中向外扩展，并按语义重叠与数量限额，避免污染证据集。
+    expansion_min_overlap: 0.2
+    expansion_max_anchors: 20
+    expansion_max_per_round: 120
+    expansion_neighbors_per_hit: 6
+    default_range_hours: 24
+    window_minutes: 120
+    max_windows: 8
+    representatives_per_window: 3
+  events:
+    enabled: true
+    boundary_threshold: 0.42
+    borderline_low: 0.30
+    borderline_high: 0.62
+    weights: {semantic: 0.35, entity: 0.3, activity: 0.15, temporal: 0.2}
+    temporal_tau_seconds: 180
+    max_screenshots: 200
+    max_core_hits: 120
+    max_expansion_context: 80
+    persist_min_confidence: 0.7
+    persist_min_screenshots: 2
+    related_min_shared_entities: 2
+    related_min_similarity: 0.5
+    max_events_for_grouping: 12
+  evaluation:
+    output_dir: data/episodic/reports
+  web:
+    # 网页端：python em.py web --host 0.0.0.0 --port 8770
+    host: 0.0.0.0
+    port: 8770
