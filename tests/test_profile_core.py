@@ -577,7 +577,10 @@ class ProfileCoreTest(unittest.TestCase):
             encoding="utf-8"
         )
         self.assertIn('data-view="profile"', index)
-        self.assertIn('data-view="intent"', index)
+        self.assertRegex(index, r'data-view="(?:now|intent)"')
+        self.assertNotIn('data-view="live"', index)
+        self.assertIn('data-subtab="live"', index)
+        self.assertIn('id="live-view"', index)
         self.assertIn('id="profile-view"', index)
         self.assertIn("profile-card", script)
         self.assertIn("intent-card", script)

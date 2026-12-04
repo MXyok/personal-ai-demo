@@ -28,18 +28,34 @@ class ProfileJobRunner:
         self._thread: threading.Thread | None = None
         self._watcher: threading.Thread | None = None
         self._booted = False
+        self._worker_lock = threading.Lock()
         self._last_check: dict[str, Any] = {}
 
     def start(self) -> None:
-        if not self.config.enabled:
+        if not self.config.enabled or not self.config.auto_build:
             return
-        self._thread = threading.Thread(target=self._run, name="profile-job-runner", daemon=True)
-        self._thread.start()
+        with self._worker_lock:
+            if self._thread and self._thread.is_alive():
+                return
+            self._launch_worker()
         if self.config.watcher_seconds > 0:
             self._watcher = threading.Thread(
                 target=self._watch, name="profile-source-watcher", daemon=True
             )
             self._watcher.start()
+
+    def _launch_worker(self) -> None:
+        self._thread = threading.Thread(target=self._run, name="profile-job-runner", daemon=True)
+        self._thread.start()
+
+    def submit_manual(self, scope):
+        with self._worker_lock:
+            result = self.service.ensure_analysis(scope, requested_by="api")
+            if result.get("job_id") and not self._stop.is_set() and not (
+                self._thread and self._thread.is_alive()
+            ):
+                self._launch_worker()
+            return result
 
     def stop(self) -> None:
         self._stop.set()
@@ -54,10 +70,14 @@ class ProfileJobRunner:
             LOGGER.exception("恢复画像任务失败")
         while not self._stop.is_set():
             try:
-                if not self._booted:
+                if self.config.auto_build and not self._booted:
                     self._booted = True
                     self.service.ensure_initial_analysis()
-                job = self.store.claim_next_job()
+                with self._worker_lock:
+                    job = self.store.claim_next_job()
+                    if job is None and not self.config.auto_build:
+                        self._thread = None
+                        return
                 if job is None:
                     self._stop.wait(max(0.5, self.config.job_poll_seconds))
                     continue
@@ -76,6 +96,10 @@ class ProfileJobRunner:
                     LOGGER.warning("画像任务状态：%s", result)
             except Exception:  # noqa: BLE001
                 LOGGER.exception("画像 worker 循环异常")
+                if not self.config.auto_build:
+                    with self._worker_lock:
+                        self._thread = None
+                    return
                 self._stop.wait(2.0)
 
     # ------------------------------------------------------------------ watcher

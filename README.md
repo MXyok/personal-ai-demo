@@ -264,7 +264,7 @@ Question
 - 连续性 = 语义（向量余弦）+ 实体 Jaccard + 活动 + 时间衰减；
 - 低于阈值分割，落入歧义区间（0.30–0.62）的相邻对交 LLM 复核；
 - 每个事件有标题、1–3 句摘要、置信度、全部截图与角色（event_start/evidence/event_end）；
-- 自动建立 BEFORE/OVERLAPS；共享实体且语义相近建立 RELATED_TO；LLM 可归组父事件（CONTAINS）；
+- 自动建立 BEFORE/OVERLAPS；共享实体且语义相近建立 RELATED_TO；
 - 高置信度事件固化为 `persistent`；含“未涉及/未提及”的免责摘要不固化；支持 `revise` 保留修订历史；
 - 事件重建前使用 `key_evidence`（LLM 选出的相关截图）与主题词过滤，避免无关活动混入。
 
@@ -306,7 +306,6 @@ Question
 | `temporal_overview.md` | 无主题时间线 | 窗口活动 / 补充 Query / 时间缺口 |
 | `event_boundary.md` | 歧义边界复核 | 是否分割 |
 | `event_summary.md` | 事件摘要 | 标题 / 摘要 / 活动 / 置信度 |
-| `event_group.md` | 事件归组 | 父事件分组 |
 | `answer.md` | 最终回答 | 带 `[S:xxxxxx]` 引用的回答 |
 | `screenshot_understanding.md` | 新截图 VLM | 结构化 JSON |
 | `structure_existing.md` | 存量描述结构化 | 结构化 JSON |
@@ -442,6 +441,182 @@ Question
 | `89a1f67` | OCR/VLM 多进程并发 |
 | `0f16f4f` | git 初始化基线 |
 
+## 15. 使用例程
+
+/data2/cwx1552025/personal-ai 下的 models/ 和两套 Python 虚拟环境由项目版本共用。每个版本保留自己的 data/ 和 logs/。
+
+流程：Windows 通过 HDC 采集 → SCP 上传 → 服务器 OCR → VLM 图像理解 → 事件聚合 → 检索索引 → SSH 隧道访问 Web。以下复用本机已部署的模型和虚拟环境，不需要恢复旧库。
+
+### 1. 服务器：启动服务
+
+SSH 登录后，在项目目录执行；**端口已有服务时不要重复启动**。项目中的 OCR 与 Qwen3-VL 均固定使用 GPU 0；调度器和 Web 为 CPU 服务。Qwen3-VL 使用单卡、上下文上限 8192、显存预算比例 0.3。
+
+```bash
+cd /data2/cwx1552025/personal-ai/personal-ai-26-12
+R=data/live_capture/replay-ohqmsznp
+export R
+ss -ltnp | grep -E ':(11433|8000|8766|8768) '
+
+# GPU 0 OCR（11433）
+nohup env CUDA_VISIBLE_DEVICES=0 OCR_DEVICE=gpu:0 PADDLE_PDX_DISABLE_MODEL_SOURCE_CHECK=True ../.venv_retrieval/bin/python -c 'import sys; sys.path.append("../.venv_vllm/lib/python3.10/site-packages"); import uvicorn; uvicorn.run("tools.local_cpu_ocr:app", host="127.0.0.1", port=11433)' > logs/local_gpu0_ocr.log 2>&1 </dev/null &
+# Qwen3-VL（8000，GPU 0）
+nohup env CUDA_VISIBLE_DEVICES=0 HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1 ../.venv_vllm/bin/python -m vllm.entrypoints.openai.api_server --model "../models/Qwen3-VL-8B-Instruct" --served-model-name Qwen/Qwen3-VL-8B-Instruct --host 127.0.0.1 --port 8000 --tensor-parallel-size 1 --max-model-len 8192 --gpu-memory-utilization 0.3 --enforce-eager > logs/vllm-vision-replacement.log 2>&1 </dev/null &
+# 调度器（8766）和 Web（8768）
+nohup ../.venv_retrieval/bin/python -m tools.model_scheduler --config config/config.yaml --host 127.0.0.1 --port 8766 > logs/scheduler-live.log 2>&1 </dev/null &
+nohup ../.venv_retrieval/bin/python -m web_app --config "$R/web.yaml" --host 127.0.0.1 --port 8768 > "$R/web.log" 2>&1 </dev/null &
+
+# 等服务就绪后检查
+for api in 11433/health 8000/v1/models 8766/healthz 8768/api/health; do curl -fsS "http://127.0.0.1:$api"; printf '\n'; done
+```
+
+### 2. Windows：采集并上传
+
+连接并解锁手机，在电脑的 Git Bash 中执行。脚本手动启动，每 20 秒截一张，5 分钟自动停止，最多 15 张。
+
+```bash
+'D:/Program Files/Huawei/DevEco Studio/sdk/default/openharmony/toolchains/hdc.exe' list targets
+python D:/Hermes/profiles/mobicom/hdc_capture.py
+# 把 <截图目录> 替换为脚本打印的目录（Git Bash 中可用 D:/... 格式）
+scp "<截图目录>"/*.jpg cwx1552025@123.60.230.57:/data2/cwx1552025/personal-ai/personal-ai-26-12/data/live_capture/incoming/
+```
+
+不要用本机脚本的 `--upload` 参数更新当前网页：它会触发旧 `ingest.sh`，写入旧事件库，不是网页当前使用的重跑库。
+
+### 3. 服务器：处理并入库
+
+回到第 1 步的服务器终端。不要同时运行两批入库任务。已有 OCR/VLM 结果会复用；聚合若报告 `model_failure`，不能视为整批完成。
+
+```bash
+L="$PWD/data/live_capture"
+PY=.venv_retrieval/bin/python
+(
+  set -e
+  umask 077
+  flock -x 9
+  shopt -s nullglob
+  for f in "$L"/incoming/*.jpg; do chmod 600 "$f"; mv -n "$f" "$L/raw/"; done
+  "$PY" run.py --config "$R/pipeline.yaml" --stage ocr --jobs 1
+  "$PY" run.py --config "$R/pipeline.yaml" --stage vlm --jobs 1
+  "$PY" run.py --config "$R/pipeline.yaml" --stage events --event-op run --stream-id phone-01 --device-id phone-01 --input-dir "$L/raw" --input-root "$L/raw"
+) 9>"$L/ingest.lock"
+```
+
+Web 会轮询同一事件库并更新索引。Web 停止时也可手动建索引：`.venv_retrieval/bin/python -m tools.retrieval_index --config "$R/web.yaml" --once`。
+
+### 4. Windows：打开网页
+
+```bash
+ssh -N -o ExitOnForwardFailure=yes -L 127.0.0.1:8768:127.0.0.1:8768 cwx1552025@123.60.230.57
+```
+
+保持隧道窗口打开，浏览器访问 <http://127.0.0.1:8768/>，按实际采集时间查询事件和截图证据。
+
+
 ---
 
 *最后更新：2026-11-17。本文档是唯一文档；如需追溯已删除的历史文档，请使用 `git log` / `git show`。*
+
+
+v2 精简调整：删除额外的 LLM 高层目标归组及其固定置信度父事件，保留截图级检索、事件重建和时间/相关关系。充分性按配置阈值原值判定，未配置 LLM 或没有命中证据时不标记充分；预算耗尽仅表示停止。历史归组数据保留用于审计。
+
+事件入口冲突降级：相邻帧的入口匹配提示与 new 判断冲突时，先按原预算请求模型修复；若最终仍是该冲突，则自动提交 defer，保存两帧证据、失败调用和不确定原因，不采纳非法响应中的事实。后续帧可回填待定区；连续待定达到原有阈值仍走回看/人工复核。网络、结构格式及历史引用错误仍按原逻辑暂停。
+
+
+## 16. 分层记忆与主动建议
+
+Web 的后台任务从 `retrieval.source_db` 读取当前设备和正式运行版本。证据映射按截图 SHA-256 和设备关联正式事件、事实、截图和 v2 持久事件。它在 `data/layered` 下为每个来源、设备和运行版本建立独立的派生库。启用 `sync_episodic` 时，正式事件中的已确认截图会复用现有描述和证据图接入同设备的 v2 索引，已有截图按 SHA-256 去重。
+
+```yaml
+layered:
+  enabled: true
+  data_dir: data/layered
+  poll_seconds: 15
+  use_model: false
+  profile_samples: 1
+  sync_episodic: false
+proactive:
+  enabled: false
+```
+
+`use_model: true` 启用现有调度器中的后台文本推理。短期会话优先采用机主操作和入口证据，过期会话不再参与在线消歧。长期画像从已关闭的机主事件按时间分块递推，保留变更依据和证据定位，在线读出时叠加有效的人工偏好与纠偏。`profile_samples` 大于 1 时使用冻结预测器选取候选画像，可用 `layered.predictor_model` 指定与调度器兼容的模型。
+
+```bash
+python em.py --config config/config.yaml layered sync
+python em.py --config config/config.yaml layered context
+python em.py --config config/config.yaml layered events --after 0 --limit 20
+python em.py --config config/config.yaml layered lookup <frame_id>
+python em.py --config config/config.yaml layered profile-eval
+python em.py --config config/config.yaml layered grpo-export data/layered/grpo.jsonl
+python em.py layered proactive-eval <labeled_cases.json>
+python -m short_term.prompt_opt --config config/config.yaml --db <short_term.sqlite3>
+```
+
+提示优化仅从已结束会话构造离线样例，按时间划分训练、验证和测试。需要发布验证通过的提示版本时加 `--publish`。画像评估从过去的记录预测后续行为，评分由行为代理标签推导。GRPO 命令导出训练样例。真实接受率、排序提升和训练效果需用后续行为及反馈测量。
+
+`em.py watch` 会读取事件库水位。在采集端用原子重命名提交准备完毕的正式事件 JSONL 时，可额外配置 `layered.formal_watch.enabled`、`manifest_dir`、`input_root` 和 `stream_id`。`events.store` 和 `retrieval.source_db` 需指向同一活动库。`frames_per_poll` 默认 16。清单可附 `device_state` 对象，包含前台应用或包名及设备状态。手机侧需要实际采集并提供这些字段。
+
+### 鸿蒙单机采集与推送
+
+服务器安装 DevEco SDK 的 \`hdc\` 后，在「主动建议」中查看连通状态。可设置 \`hdc.executable\` 为绝对路径，并用 \`hdc.device_serial\` 绑定机主手机。未指定序列号时，仅在恰好一台设备在线时选定目标，进程内保持绑定。点击「单次抓取」验证后，可开启定时采集。运行时开关在进程重启后恢复为 \`hdc.enabled\` 的配置值。
+
+实时截图经 \`hdc\` 下载后进入 \`layered.live_ingest.incoming_dir\` 对应的采集流程，通过隔离的清单目录交给正式微批。配置中的 \`layered.formal_watch.events_store\` 指向检索正在使用的机主源库，\`stream_id\` 和 \`device_id\` 也须一致。无法确认亮屏及解锁时会跳过截图。无法获取任一防打扰标志时不会主动建议。
+
+接受建议并复核草稿后，可选择「确认发送」将 Markdown 或日程送到手机。日程查看器不可用时，界面会显示送达路径并保留 Web 下载。移动只读服务默认监听服务器本地 8769。「连接手机只读页」为已授权的设备建立反向转发，手机浏览器可打开 \`http://127.0.0.1:8769/static/harmony_preview.html\` 并提交接受或拒绝。可用 \`hdc.light_touch\` 开启手机浏览器前台页面的待处理提示。
+
+### 自动提示词评测
+
+\`layered.po4isr_auto\` 默认在新增 10 个已关闭会话且通过 24 小时冷却后，使用模型调度器的后台优先级评测。验证集和测试集的解析率均需达到 100%，且两者的平均 NDCG@5 增益均需达到 0.03，才会自动发布。系统评测页显示自动状态，可回滚至默认提示词。GRPO 页面仍提供样本导出。
+
+主动建议开启后需要与事件匹配的近期设备状态，来源可以是正式帧清单或 `proactive.device_state` 指向的 JSON 文件。文件须含 `device_id`、带时区的 `observed_at` 和明确的布尔值 `locked`、`do_not_disturb`、`in_call`、`full_screen_video`、`gaming`。Web 和鸿蒙前台卡片支持查看草稿、稍后处理和拒绝。确认时复核同一来源的机主事实和截图，仍有效的证据用于生成草稿。已确认且有有效证据的草稿使用记录可作为服务偏好信号。四象限离线评估读取标注的 `pushed`、`needed`、`accepted` 布尔字段。建议和反馈沿用本项目的受信网络服务配置。
+
+
+## 17. 实时摄取与 PIRF 状态机
+
+Web 的「实时监控」页展示当前及挂起意图、反思清理、跃迁日志和截图处理进度。即使实时摄取关闭，仍可查看正式事件上的 PIRF 结果。PIRF 以新增或有更新的正式事件为输入，默认观察最近 10 条事件。它使用具备机主及截图证据的事件执行 CREATE、RESUME 或 UPDATE，噪声记为 IDLE，完成、放弃及过期线程以 DELETE 软删除并保留审计。
+
+两个实时开关默认关闭。启用端到端实时链路前，确认 `events.store` 与 `retrieval.source_db` 指向同一个可追加的活动事件库，事件证据目录、设备和时间流都匹配该库。用单个 Web worker，或者运行独立的目录处理进程，两种方式择一。
+
+```yaml
+layered:
+  enabled: true
+  pirf_window_size: 10
+  formal_watch:
+    enabled: false
+    manifest_dir: data/live_capture/manifests
+    input_root: data/live_capture/live_input
+    stream_id: live-default
+    device_id: live-default
+    frames_per_poll: 16
+  live_ingest:
+    enabled: false
+    incoming_dir: data/live_capture/incoming
+    filter_lockscreen: true
+    dedupe_sha256: true
+    max_upload_mb: 20
+    sync_wait_timeout_seconds: 0
+```
+
+启用后可在实时监控页上传测试截图，也可通过下面的采集脚本走本机 SSH 隧道。参数 `-DeviceId` 必须匹配服务端设备标识，`-DeviceStatePath` 可指向采集端提供的真实设备状态 JSON。
+
+```powershell
+.\scripts\live_capture_upload.ps1 -ApiBaseUrl http://127.0.0.1:18768 -DeviceId live-default
+```
+
+上传接口默认返回 202。worker 复用 OCR、VLM、锁屏 SSIM 和 SHA-256 去重。生成完整的原子清单后即唤醒正式微批与分层刷新。目录入口在文件大小和写入时间连续稳定后登记，登记完成会清理来源文件。摄取、跃迁和微批回执使用 SQLite WAL。临时的事件模型故障将保留已入队的正式帧，后台后续按事件引擎的断点机制重试。独立目录模式使用 `python -m memory_core.live_ingest --config config/config.yaml`，它会同时运行目录采集和已启用的正式微批。
+
+### 手机连接
+
+「此刻」里的「实时监控」仅在可见并开启自动刷新时轮询。顶栏可开启投屏或 HDC 桥接。投屏需在浏览器授权共享窗口，服务端 USB 模式只使用服务器本机检测到的设备。页面下载的脚本会跟随桥接会话的 2、5、10、20 秒设置，用户在 Web 断开或更换会话时停止。独立运行原采集脚本可继续使用本地指定间隔。
+
+手机实时研判在截图完成 OCR 和 VLM 后更新，使用当前连接收到的描述。未开启正式微批时，监控仍可展示读图摘要和临时研判。正式 PIRF 跃迁由对应的正式事件驱动。
+
+
+### 层次化记忆与端口
+
+正式事件库（只读） → 按来源、设备和运行版本隔离的证据投影 → 短期会话与 PIRF → 长期 LUPE 偏好和状态触发例程 → 个性化问答与主动草稿。短期和开放域主题匹配复用本地 Embedding，失效时继续使用词面和事件证据。画像演化默认采样 3 次，通过共享调度器以后台优先级执行，模型候选有条件地由冻结预测器选优。
+
+主 Web 使用 8768，移动端独立端口默认 8769，模型调度器使用 8766。独立情景记忆使用 8770，主服务默认关闭周期同步，控制台启动情景记忆时按需同步。旧画像默认关闭自动构建，历史读取路由继续可用。画像演化页支持查看效用和确认、停用例程，系统评测支持时间留出例程评测。
+
+例程配置位于 layered.routine，默认至少 3 次、2 个独立窗口才晋级，21 天无复现后休眠。layered.semantic.enabled 控制语义匹配，layered.semantic.topic_threshold 控制主题合并阈值。prompts/retrieval_answer_v1.md、tools/events.py 与 tools/evaluate_events.py 是仍被运行路径或回归依赖的 legacy 资产。
+
+Regression: `.venv_retrieval/bin/python -m unittest discover -s tests -t .` (204 tests).

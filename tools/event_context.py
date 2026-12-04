@@ -316,6 +316,9 @@ def build_pair_context(
         context.update(extra)
     hint = entry_correspondence(previous, current)
     if hint:
+        hint["note"] += (" 核对入口页面的选中标签、搜索结果或聊天卡片。"
+                         "入口和详情能明确对应时，将来源、可见标题写入事实并引用两帧；"
+                         "缺少入口标识时只记录查看。点赞按钮、文章正文均不能证明机主意图。")
         context["entry_correspondence"] = hint
     return_hint = return_to_list(previous, current)
     if return_hint:
@@ -335,7 +338,7 @@ def build_pair_context(
 
 
 _LIST_MARKERS = re.compile(
-    r"发现|推荐|首页|同城|列表|多条|会话列表|通讯录|消息列表|朋友圈|feed|推荐流|信息流|频道"
+    r"搜索结果|发现|推荐|首页|同城|列表|多条|会话列表|通讯录|消息列表|朋友圈|feed|推荐流|信息流|频道"
 )
 _STOP_TERMS = {
     "截图", "页面", "社交", "平台", "用户", "动态", "内容", "显示", "分享", "发布",
@@ -359,11 +362,11 @@ def entry_correspondence(previous: Any, current: Any) -> dict[str, Any] | None:
     if not prev_text.strip() or not cur_text.strip():
         return None
     if not _LIST_MARKERS.search(prev_text) or not re.search(
-        r"多条|列表|多篇|推荐流|信息流|首页", prev_text
+        r"搜索结果页|搜索结果列表|多条|列表|多篇|推荐流|信息流|首页", prev_text
     ):
         return None
     # 当前帧仍像列表/信息流：不是入口→详情。
-    if re.search(r"多条|列表|多篇|推荐流|信息流|首页", cur_text):
+    if re.search(r"搜索结果页|搜索结果列表|多条|列表|多篇|推荐流|信息流|首页", cur_text):
         return None
     terms: list[str] = []
     # 只用当前帧 OCR 的标题/作者行做匹配，避免把描述里的整句套话当成证据。

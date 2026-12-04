@@ -43,6 +43,7 @@ if str(ROOT) not in sys.path:
 
 from retrieval.config import RetrievalConfig  # noqa: E402
 from retrieval.db import connect, init_db, utc_now  # noqa: E402
+from retrieval.scheduler_client import queue_summary  # noqa: E402
 
 LOGGER = logging.getLogger("retrieval.scheduler")
 PRIORITIES = {"interactive": 10, "background": 1, "profile": 0, "maintenance": -1, "history": -2}
@@ -307,6 +308,32 @@ class JobStore:
         finally:
             conn.close()
 
+    def stats(self) -> dict[str, Any]:
+        conn = connect(self.db_path, readonly=True)
+        try:
+            conn.execute("BEGIN")
+            counts = dict(conn.execute("SELECT status,COUNT(*) FROM jobs GROUP BY status"))
+            running = [
+                dict(row) for row in conn.execute(
+                    "SELECT kind,priority,started_at FROM jobs WHERE status='running' ORDER BY started_at"
+                )
+            ]
+            foreground, background = conn.execute(
+                "SELECT COUNT(CASE WHEN priority>=? THEN 1 END), COUNT(CASE WHEN priority<? THEN 1 END) "
+                "FROM jobs WHERE status='pending'",
+                (PRIORITIES["interactive"], PRIORITIES["interactive"]),
+            ).fetchone()
+            recent = [dict(row) for row in conn.execute(
+                "SELECT kind,priority,status,wait_ms,run_ms,finished_at FROM jobs "
+                "WHERE finished_at IS NOT NULL ORDER BY finished_at DESC,rowid DESC LIMIT 5"
+            )]
+            return queue_summary({"status_counts": counts, "running": running}, recent) | {
+                "interactive_pending": foreground, "background_pending": background,
+                "pending_counts_partial": False,
+            }
+        finally:
+            conn.close()
+
     def recent(self, limit: int = 50) -> list[dict[str, Any]]:
         conn = connect(self.db_path, readonly=True)
         try:
@@ -327,7 +354,7 @@ class JobStore:
 class SchedulerRuntime:
     config: RetrievalConfig
     store: JobStore
-    ollama_url: str
+    upstream_url: str
     model: str
     request_timeout: float
     started_at: float
@@ -347,8 +374,8 @@ class CancelRequest(BaseModel):
     reason: str = ""
 
 
-def _ollama_url(runtime: SchedulerRuntime, path: str) -> str:
-    return runtime.ollama_url.rstrip("/") + path
+def _upstream_url(runtime: SchedulerRuntime, path: str) -> str:
+    return runtime.upstream_url.rstrip("/") + path
 
 
 def _check_model(runtime: SchedulerRuntime, payload: dict[str, Any]) -> str:
@@ -381,7 +408,7 @@ def create_app(config: RetrievalConfig | None = None) -> FastAPI:
     RUNTIME = SchedulerRuntime(
         config=config,
         store=store,
-        ollama_url=str(scheduler.get("ollama_url") or config.vlm_endpoint),
+        upstream_url=str(scheduler.get("upstream_url") or config.vlm_endpoint),
         model=str(scheduler.get("model") or config.vlm_model),
         request_timeout=float(scheduler.get("request_timeout_seconds", 300)),
         started_at=time.time(),
@@ -396,19 +423,24 @@ def create_app(config: RetrievalConfig | None = None) -> FastAPI:
             "ok": True,
             "service": "model_scheduler",
             "model": runtime.model,
-            "ollama_url": runtime.ollama_url,
+            "upstream_url": runtime.upstream_url,
             "uptime_seconds": round(time.time() - runtime.started_at, 1),
             "queue": runtime.store.counts(),
+            "stats": runtime.store.stats(),
         }
+
+    @app.get("/stats")
+    def stats() -> dict[str, Any]:
+        return store.stats()
 
     @app.get("/v1/model")
     def model_info() -> dict[str, Any]:
         runtime = RUNTIME
         assert runtime is not None
         try:
-            response = requests.get(_ollama_url(runtime, "/api/tags"), timeout=10)
+            response = requests.get(_upstream_url(runtime, "/v1/models"), timeout=10)
             response.raise_for_status()
-            for item in response.json().get("models", []):
+            for item in response.json().get("data", []):
                 if item.get("name") == runtime.model or item.get("model") == runtime.model:
                     return {"ok": True, "model": item}
             return JSONResponse(
@@ -454,21 +486,21 @@ def create_app(config: RetrievalConfig | None = None) -> FastAPI:
         started = time.perf_counter()
         try:
             response = requests.post(
-                _ollama_url(runtime, "/api/chat"), json=request.payload,
+                _upstream_url(runtime, "/v1/chat/completions"), json=request.payload,
                 timeout=runtime.request_timeout,
             )
             if response.status_code >= 400:
-                raise RuntimeError(f"Ollama HTTP {response.status_code}: {response.text[:500]}")
+                raise RuntimeError(f"vLLM HTTP {response.status_code}: {response.text[:500]}")
             result = response.json()
             if result.get("error"):
-                raise RuntimeError(f"Ollama error: {result['error']}")
+                raise RuntimeError(f"vLLM error: {result['error']}")
             runtime.store.finish(job_id, "done", result=result, run_ms=int((time.perf_counter() - started) * 1000))
             result["_scheduler"] = {"job_id": job_id, "wait_ms": _wait_ms(runtime, job_id),
                                     "run_ms": int((time.perf_counter() - started) * 1000)}
             return JSONResponse(content=result)
         except Exception as exc:  # noqa: BLE001
             runtime.store.finish(job_id, "error", error=str(exc), run_ms=int((time.perf_counter() - started) * 1000))
-            raise HTTPException(status_code=502, detail={"error_code": "ollama_call_failed",
+            raise HTTPException(status_code=502, detail={"error_code": "vllm_call_failed",
                                                          "job_id": job_id, "message": str(exc)}) from exc
 
     @app.post("/v1/chat/stream")
@@ -495,11 +527,11 @@ def create_app(config: RetrievalConfig | None = None) -> FastAPI:
             finished = False
             try:
                 with requests.post(
-                    _ollama_url(runtime, "/api/chat"), json=payload, timeout=runtime.request_timeout,
+                    _upstream_url(runtime, "/v1/chat/completions"), json={**payload, "stream": True}, timeout=runtime.request_timeout,
                     stream=True,
                 ) as response:
                     if response.status_code >= 400:
-                        raise RuntimeError(f"Ollama HTTP {response.status_code}: {response.text[:500]}")
+                        raise RuntimeError(f"vLLM HTTP {response.status_code}: {response.text[:500]}")
                     for raw in response.iter_lines(decode_unicode=True):
                         if runtime.store.is_cancelled(job_id):
                             break
@@ -507,19 +539,27 @@ def create_app(config: RetrievalConfig | None = None) -> FastAPI:
                             continue
                         if isinstance(raw, bytes):
                             raw = raw.decode("utf-8", errors="replace")
-                        line = raw.strip()
-                        if not line:
+                        line = raw.decode("utf-8", errors="replace").strip() if isinstance(raw, bytes) else raw.strip()
+                        if not line or line.startswith(":" ) or not line.startswith("data:"):
                             continue
+                        data = line[5:].strip()
+                        if data == "[DONE]":
+                            finished = True
+                            break
                         try:
-                            item = json.loads(line)
+                            item = json.loads(data)
                         except json.JSONDecodeError:
                             continue
                         if item.get("error"):
                             raise RuntimeError(str(item["error"]))
-                        if item.get("done"):
+                        choices = item.get("choices") or []
+                        delta = (choices[0].get("delta") or {}) if choices else {}
+                        text = str(delta.get("content") or "")
+                        buffer += text
+                        if choices and choices[0].get("finish_reason") is not None:
                             final = item
-                        buffer += str((item.get("message") or {}).get("content") or "")
-                        yield (line + "\n").encode("utf-8")
+                        event = {"message": {"content": text}, "done": bool(choices and choices[0].get("finish_reason"))}
+                        yield (json.dumps(event, ensure_ascii=False) + "\n").encode("utf-8")
                 finished = True
             except Exception as exc:  # noqa: BLE001
                 runtime.store.finish(job_id, "error", error=str(exc),
@@ -528,7 +568,7 @@ def create_app(config: RetrievalConfig | None = None) -> FastAPI:
             finally:
                 if finished:
                     result = dict(final)
-                    result.setdefault("message", {})["content"] = buffer
+                    result.setdefault("choices", [{"message": {}}])[0].setdefault("message", {})["content"] = buffer
                     runtime.store.finish(job_id, "done", result=result,
                                          run_ms=int((time.perf_counter() - started) * 1000))
                 elif not runtime.store.is_cancelled(job_id):

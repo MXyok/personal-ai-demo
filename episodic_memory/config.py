@@ -107,7 +107,6 @@ DEFAULTS: dict[str, Any] = {
         "persist_min_screenshots": 2,
         "related_min_shared_entities": 2,
         "related_min_similarity": 0.5,
-        "max_events_for_grouping": 12,
     },
     "evaluation": {
         "output_dir": "data/episodic/reports",

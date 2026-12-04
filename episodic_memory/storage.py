@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
 from pathlib import Path
 from typing import Any, Iterable, Iterator, Sequence
 
@@ -657,3 +657,19 @@ class Repository:
 
 __all__ = ["RELATION_TYPES", "SCHEMA_VERSION", "Repository", "connect", "init_db",
            "reset_db"]
+
+
+def sync_counts(path: Path) -> dict[str, Any]:
+    """Read episodic watermarks without initializing or changing the database."""
+    if not path.is_file():
+        return {"available": False, "screenshots": 0, "events": 0}
+    try:
+        with closing(sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True, timeout=0.2)) as conn:
+            conn.execute("BEGIN")
+            counts = {
+                "screenshots": conn.execute("SELECT COUNT(*) FROM screenshots").fetchone()[0],
+                "events": conn.execute("SELECT COUNT(*) FROM events WHERE status='active'").fetchone()[0],
+            }
+    except sqlite3.Error:
+        return {"available": False, "screenshots": 0, "events": 0}
+    return {"available": True, **counts}

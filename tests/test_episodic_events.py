@@ -57,7 +57,6 @@ class EventReconstructionTest(unittest.TestCase):
                 {"title": "刷抖音短视频", "summary": "用户连续观看抖音短视频。",
                  "activities": ["观看视频"], "confidence": 0.9},
             ],
-            "event_group": {"groups": []},
         })
         shots = [self.repo.get_screenshot(sid) for sid in self.shots]
         understandings = {sid: self._entities(sid) for sid in self.shots}
@@ -70,6 +69,7 @@ class EventReconstructionTest(unittest.TestCase):
         events = builder.build(query_id="q-test", question="我调研机器人公司的过程",
                                segments=segments, understandings=understandings)
         self.assertEqual(len(events), 2)
+        self.assertNotIn("event_group", llm.stages())
         self.assertEqual(events[0]["title"], "调研 EmboMiX 平台")
         self.assertEqual(events[0]["screenshots"], self.shots[:2])
         self.assertTrue(events[0]["start_epoch"] < events[0]["end_epoch"])
@@ -170,7 +170,6 @@ class EndToEndTest(unittest.TestCase):
                  "summary": "用户观看了一段机器人跳舞的短视频。",
                  "activities": ["观看视频"], "confidence": 0.85},
             ],
-            "event_group": {"groups": []},
             "answer": answer_from_prompt,
         })
         self.orchestrator = Orchestrator(self.config, llm=self.llm,
@@ -235,7 +234,6 @@ class MixedTemporalQuestionTest(unittest.TestCase):
                 {"title": "查看会议安排", "summary": "用户查看了会议信息。",
                  "activities": ["查看消息"], "confidence": 0.9},
             ],
-            "event_group": {"groups": []},
             "answer": answer_from_prompt,
         })
         self.orchestrator = Orchestrator(self.config, llm=self.llm, vision=object(),

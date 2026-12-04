@@ -3,169 +3,957 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="theme-color" content="#101a2e">
-  <title>近期行为检索问答</title>
+  <meta name="theme-color" content="#f3f5f9">
+  <title>个人 AI 助手</title>
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="/static/styles.css?v=20261111d">
+  <link rel="stylesheet" href="/static/styles.css?v=20261204-soft-v5">
 </head>
 <body>
   <div id="app">
     <aside id="sidebar" aria-label="会话列表">
       <div class="side-brand">
-        <div class="logo">行</div>
-        <div style="flex:1;min-width:0">
-          <h1>近期行为检索</h1>
-          <p>手机记录 · 单用户 · 本地模型</p>
+        <div class="logo" aria-hidden="true">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l2.4 6.6L21 12l-6.6 2.4L12 21l-2.4-6.6L3 12l6.6-2.4z"/></svg>
+        </div>
+        <div class="side-brand-text">
+          <h1>个人 AI 助手</h1>
+          <p>懂你此刻 · 记得长远</p>
         </div>
         <button class="side-close" id="sidebar-close" aria-label="关闭会话栏">×</button>
       </div>
+
+      <div class="side-action">
+        <button class="btn-new" id="new-conversation">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
+          <span>开启新对话</span>
+        </button>
+      </div>
+
       <div class="side-section">
-        <span>会话</span>
-        <button class="btn-new" id="new-conversation">＋ 新对话</button>
+        <span>最近会话</span>
       </div>
       <div id="conversation-list"></div>
-      <div class="side-foot">
-        数据源 <b id="side-source">加载中</b><br>
-        向量 <b id="side-vector">加载中</b><br>
-        <span id="side-model"></span>
-      </div>
+
+      <button type="button" class="side-foot side-foot-btn" id="side-source-jump" title="前往切换事件数据源与实时聚合设置">
+        <div class="side-foot-row">
+          <span class="side-foot-ico" aria-hidden="true">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5"/><path d="M3 12c0 1.66 4 3 9 3s9-1.34 9-3"/></svg>
+          </span>
+          <span id="side-source">连接中…</span>
+          <span class="side-foot-link">切换</span>
+        </div>
+        <div class="side-foot-sub"><span id="side-vector"></span> · <span id="side-model"></span></div>
+      </button>
     </aside>
     <div class="overlay" id="sidebar-overlay"></div>
 
     <main>
       <header class="app-header">
-        <button class="hamburger" id="menu-button" aria-label="打开会话栏">☰</button>
+        <button class="hamburger" id="menu-button" aria-label="打开会话栏">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
+        </button>
+
         <div class="header-title">
-          <h2 id="conversation-title">新的查询</h2>
-          <p id="header-subtitle">只读对接事件库 · 证据来自原始截图</p>
+          <h2 id="conversation-title">新的对话</h2>
+          <p id="header-subtitle" hidden></p>
         </div>
+
+        <nav class="view-tabs" id="view-tabs" aria-label="页面视图">
+          <button class="view-tab active" data-view="chat">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+            <span>对话</span>
+          </button>
+          <button class="view-tab" data-view="now">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="3"/></svg>
+            <span>此刻</span><span class="tab-dot" id="now-tab-dot" hidden></span>
+          </button>
+          <button class="view-tab" data-view="profile">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2L2 7l10 5 10-5-10-5z"/><path d="M2 17l10 5 10-5"/><path d="M2 12l10 5 10-5"/></svg>
+            <span>画像</span>
+          </button>
+          <button class="view-tab" data-view="timeline">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
+            <span>时间线</span>
+          </button>
+        </nav>
+
         <div class="header-badges">
-          <span class="badge optional" id="badge-source"><span class="dot"></span><span>源库</span></span>
-          <span class="badge optional" id="badge-watermark"><span class="dot"></span><span>水位</span></span>
-          <span class="badge" id="badge-model"><span class="dot"></span><span>模型</span></span>
-          <button class="btn ghost" id="refresh-button" title="刷新当前会话">刷新</button>
+          <button class="phone-pill" id="phone-connect-btn" title="连接手机并实时采集截图分析意图">
+            <span class="phone-dot"></span>
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="2" width="12" height="20" rx="2.5"/><path d="M12 18h.01"/></svg>
+            <span class="phone-label" id="phone-connect-label">连接手机</span>
+          </button>
+          <button class="icon-pill" id="proactive-bell" title="查看主动建议" aria-label="主动建议">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
+            <span class="bell-count" id="proactive-bell-count" hidden>0</span>
+          </button>
+          <button class="status-pill" id="system-status-pill" title="系统状态与自演进指标">
+            <span class="dot"></span>
+            <span class="status-label">就绪</span>
+          </button>
+          <button class="icon-pill" id="refresh-button" title="刷新当前内容" aria-label="刷新">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg>
+          </button>
         </div>
       </header>
       <div id="notice"></div>
 
-      <nav class="view-tabs" id="view-tabs" aria-label="页面视图">
-        <button class="view-tab active" data-view="chat">问答</button>
-        <button class="view-tab" data-view="profile">画像</button>
-        <button class="view-tab" data-view="intent">当前意图</button>
-      </nav>
-
+      <!-- 视图 1：对话 -->
       <div class="view-panel active" id="chat-view">
-      <section id="chat-scroll" aria-live="polite">
-        <div class="chat-inner" id="chat-inner">
-          <div class="empty-state" id="empty-state">
-            <div class="big">🔎</div>
-            <h3>问一段近期行为，给出可核对的证据</h3>
-            <p>例如“最近24小时我看了哪些内容”“最近一次发送会议安排是什么时候”。回答会先给事件卡，再用截图核对；找不到时会说明已查范围，不会把未找到说成从未发生。</p>
-            <div class="examples" id="examples"></div>
-            <div class="scope-summary" id="scope-summary">正在读取源库与索引状态…</div>
+        <section id="chat-scroll" aria-live="polite">
+          <div class="chat-inner" id="chat-inner">
+            <div class="empty-state" id="empty-state">
+              <div class="hero-mark" aria-hidden="true">
+                <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l2.4 6.6L21 12l-6.6 2.4L12 21l-2.4-6.6L3 12l6.6-2.4z"/></svg>
+              </div>
+              <h3>有什么我可以帮你的？</h3>
+              <p>基于真实行为记录与长期偏好作答，结论均可追溯原始截图</p>
+              <div class="examples" id="examples"></div>
+              <div class="scope-summary" id="scope-summary"></div>
+            </div>
+            <div id="messages"></div>
           </div>
-          <div id="messages"></div>
+        </section>
+
+        <!-- 底部悬浮输入坞 -->
+        <div class="composer-dock">
+          <div id="memory-context-strip" class="memory-strip" hidden>
+            <div class="memory-pills">
+              <button type="button" class="mem-pill short" id="strip-short-pill" title="点击查看此刻焦点">
+                <span class="pill-dot"></span>
+                <span class="pill-tag">此刻</span>
+                <span class="pill-val" id="strip-short-text">读取中…</span>
+              </button>
+              <button type="button" class="mem-pill long" id="strip-long-pill" title="点击查看长期画像">
+                <span class="pill-dot"></span>
+                <span class="pill-tag" id="strip-long-ver">画像</span>
+                <span class="pill-val" id="strip-long-text">读取中…</span>
+              </button>
+            </div>
+            <div class="memory-strip-right">
+              <button type="button" class="mem-pill pending" id="strip-proactive" hidden>有待处理建议</button>
+              <label class="toggle-switch" title="关闭后仅做客观历史检索，不注入个人偏好">
+                <input type="checkbox" id="use-layered-toggle" checked>
+                <span class="toggle-track"></span>
+                <span class="toggle-text">结合记忆</span>
+              </label>
+            </div>
+          </div>
+
+          <div id="composer">
+            <div class="composer-inner">
+              <textarea id="question" rows="1" placeholder="问一个关于近期记录的问题，例如：昨天我看过的微单对比…" maxlength="2000"></textarea>
+              <div class="composer-side">
+                <button class="btn-send" id="send-button" aria-label="发送">
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5M5 12l7-7 7 7"/></svg>
+                </button>
+              </div>
+            </div>
+            <div class="composer-bar" id="filter-bar">
+              <div class="chips" id="preset-chips">
+                <button class="chip active" data-preset="24h">近24小时</button>
+                <button class="chip" data-preset="30m">近30分钟</button>
+                <button class="chip" data-preset="today">今天</button>
+                <button class="chip" data-preset="yesterday">昨天</button>
+                <button class="chip" data-preset="all">全部</button>
+                <button class="chip" data-preset="custom" id="custom-chip">自定义</button>
+              </div>
+              <select class="device-select compact" id="device-select" aria-label="设备">
+                <option value="">当前设备</option>
+              </select>
+              <button class="composer-link" id="statement-button" title="补充对话背景，不写入行为索引">＋ 补充说明</button>
+              <span class="spacer"></span>
+              <span class="composer-meta" id="effective-range" hidden></span>
+              <span class="composer-meta" id="index-meta" hidden></span>
+              <span class="scope-line" hidden>
+                <b id="scope-text">最近24小时</b>
+                <b id="scope-device">当前设备</b>
+                <span id="scope-extra"></span>
+              </span>
+              <span class="composer-hint" id="composer-hint">Enter 发送</span>
+            </div>
+          </div>
+
+          <div class="custom-range" id="custom-range">
+            <input type="datetime-local" id="range-start" aria-label="开始时间">
+            <span>至</span>
+            <input type="datetime-local" id="range-end" aria-label="结束时间">
+            <button class="btn primary" id="range-apply">应用</button>
+            <button class="btn subtle" id="range-cancel">取消</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- 视图 2：此刻（此刻概览 + 实时监控） -->
+      <section id="now-view" class="view-panel" aria-label="此刻与实时监控">
+        <div class="wb-wrap">
+          <div class="page-head">
+            <div class="page-title-block">
+              <div class="page-title-row">
+                <span class="wb-status-dot ok" id="now-status-dot"></span>
+                <h2>此刻与实时监控</h2>
+              </div>
+              <p class="page-sub" id="now-status-text">正在读取设备与会话状态…</p>
+            </div>
+            <div class="page-actions">
+              <div class="subtab-bar" id="now-subtabs">
+                <button class="subtab active" data-subtab="overview">
+                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="3"/></svg>
+                  <span>此刻概览</span>
+                </button>
+                <button class="subtab" data-subtab="live">
+                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>
+                  <span>实时监控</span>
+                </button>
+              </div>
+              <button class="btn subtle" type="button" data-system-target="system-mobile" title="查看移动端只读接入服务">
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="2" width="12" height="20" rx="2.5"/><path d="M12 18h.01"/></svg>
+                <span>移动端接入</span>
+              </button>
+              <button class="btn icon-only subtle" id="now-refresh" title="刷新" aria-label="刷新">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg>
+              </button>
+            </div>
+          </div>
+
+          <!-- 子面板 A：此刻概览 -->
+          <div id="now-overview-panel" class="subtab-panel active">
+            <section class="wb-card hero-card" id="now-focus-card">
+              <div class="wb-card-head">
+                <div class="card-head-main">
+                  <span class="card-icon ci-blue" aria-hidden="true">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="2"/></svg>
+                  </span>
+                  <div>
+                    <h3>当前关注焦点</h3>
+                    <p class="wb-sub">跨应用短期意图提炼</p>
+                  </div>
+                </div>
+                <span class="pill-badge" id="short-mode-badge">—</span>
+              </div>
+              <div id="short-thread-tabs" class="thread-tabs"></div>
+              <div id="short-session-detail" class="fixed-stage stage-focus"></div>
+            </section>
+
+            <div class="now-grid">
+              <section class="wb-card fixed-card" id="now-proactive-card">
+                <div class="wb-card-head">
+                  <div class="card-head-main">
+                    <span class="card-icon ci-violet" aria-hidden="true">
+                      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l2.4 6.6L21 12l-6.6 2.4L12 21l-2.4-6.6L3 12l6.6-2.4z"/></svg>
+                    </span>
+                    <div>
+                      <h3>主动建议</h3>
+                    </div>
+                  </div>
+                  <div class="card-head-right">
+                    <span class="pill-badge" id="proactive-count-badge">0 条待处理</span>
+                  </div>
+                </div>
+                <div class="suggestion-actions">
+                  <button type="button" class="btn subtle" id="proactive-evaluate">
+                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="5 3 19 12 5 21 5 3"/></svg>
+                    <span>评估近期行为</span>
+                  </button>
+                  <button type="button" class="btn subtle" id="proactive-upload">
+                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+                    <span>上传测试截图</span>
+                  </button>
+                </div>
+                <p id="proactive-result" class="wb-inline-status" role="status"></p>
+                <div class="system-actions">
+                  <button class="btn subtle" type="button" id="hdc-toggle">启用手机采集</button>
+                  <button class="btn subtle" type="button" id="hdc-capture">单次抓取</button>
+                  <button class="btn subtle" type="button" id="hdc-mobile">连接手机只读页</button>
+                </div>
+                <p id="hdc-status" class="wb-inline-status" role="status"></p>
+                <p id="proactive-status" class="wb-inline-status" role="status"></p>
+                <div id="proactive-cards" class="proactive-list fixed-stage"></div>
+              </section>
+
+              <section class="wb-card fixed-card" id="now-guard-card">
+                <div class="wb-card-head">
+                  <div class="card-head-main">
+                    <span class="card-icon ci-emerald" aria-hidden="true">
+                      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><polyline points="9 12 11 14 15 10"/></svg>
+                    </span>
+                    <div>
+                      <h3>防打扰守护</h3>
+                    </div>
+                  </div>
+                </div>
+                <div id="proactive-metrics-box" class="metrics-grid"></div>
+                <div id="proactive-gate-meta" class="gate-meta"></div>
+              </section>
+            </div>
+          </div>
+
+          <!-- 子面板 B：实时监控 -->
+          <div id="live-view" class="subtab-panel" hidden aria-label="实时监控">
+            <!-- 数据源切换 & 实时聚合进度卡片 -->
+            <section class="wb-card source-agg-card">
+              <div class="sa-grid">
+                <div class="sa-pane">
+                  <div class="sa-head">
+                    <div class="card-head-main compact">
+                      <span class="card-icon sm ci-blue" aria-hidden="true">
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5"/><path d="M3 12c0 1.66 4 3 9 3s9-1.34 9-3"/></svg>
+                      </span>
+                      <span class="sa-title">事件数据源</span>
+                      <span class="pill-badge" id="source-writable-badge">读取中</span>
+                    </div>
+                    <span class="small muted" id="source-switch-note"></span>
+                  </div>
+                  <div class="sa-select-row">
+                    <select id="workbench-source" class="sa-select" aria-label="事件数据源" disabled>
+                      <option>读取数据源…</option>
+                    </select>
+                    <button type="button" class="btn primary" id="workbench-source-apply" disabled>切换数据源</button>
+                  </div>
+                </div>
+
+                <div class="sa-pane sa-pane-agg">
+                  <div class="sa-head">
+                    <div class="card-head-main compact">
+                      <span class="card-icon sm ci-indigo" aria-hidden="true">
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2L2 7l10 5 10-5-10-5z"/><path d="M2 17l10 5 10-5"/><path d="M2 12l10 5 10-5"/></svg>
+                      </span>
+                      <span class="sa-title">实时截图聚合</span>
+                      <span class="pill-badge" id="agg-status-pill">读取中</span>
+                    </div>
+                    <label class="toggle-switch" title="将实时采集并解析的截图聚合进所选事件库">
+                      <input id="live-import" type="checkbox" disabled>
+                      <span class="toggle-track"></span>
+                      <span class="toggle-text">自动入库</span>
+                    </label>
+                  </div>
+
+                  <div class="agg-progress-box" id="agg-progress-box">
+                    <div class="agg-progress-head">
+                      <span class="agg-phase" id="agg-phase-text">等待实时截图…</span>
+                      <strong class="agg-pct" id="agg-percent-text">0%</strong>
+                    </div>
+                    <div class="agg-bar-track" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="agg-progress-track">
+                      <div class="agg-bar-fill" id="agg-progress-fill" style="width:0%"></div>
+                    </div>
+                    <div class="agg-chips" id="agg-breakdown"></div>
+                  </div>
+                </div>
+              </div>
+            </section>
+
+            <!-- 紧凑实时操作栏 -->
+            <div class="live-top-bar">
+              <div class="live-top-left">
+                <span class="pill-badge" id="live-status" role="status">正在读取状态</span>
+                <span id="live-anchor-label" class="small muted"></span>
+                <span id="live-result" class="small muted" role="status"></span>
+              </div>
+              <div class="live-top-right">
+                <label class="live-select-pill" title="任务看板时间视角">
+                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
+                  <select id="live-anchor" aria-label="任务看板时间视角">
+                    <option value="auto">视角：自动</option>
+                    <option value="realtime">视角：实时状态</option>
+                    <option value="latest_event">视角：最近活跃窗口</option>
+                  </select>
+                </label>
+                <button type="button" class="btn subtle" id="live-reanalyze" title="使用模型重新归纳当前意图">
+                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l2.4 6.6L21 12l-6.6 2.4L12 21l-2.4-6.6L3 12l6.6-2.4z"/></svg>
+                  <span>重新归纳</span>
+                </button>
+                <label class="toggle-switch">
+                  <input id="live-poll" type="checkbox" checked>
+                  <span class="toggle-track"></span>
+                  <span class="toggle-text">自动刷新</span>
+                </label>
+                <button type="button" class="btn primary" id="live-phone-btn">
+                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="2" width="12" height="20" rx="2.5"/><path d="M12 18h.01"/></svg>
+                  <span>连接手机</span>
+                </button>
+                <button type="button" class="btn subtle" id="live-upload">
+                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+                  <span>上传截图</span>
+                </button>
+                <input id="live-image" type="file" accept="image/png,image/jpeg" hidden>
+              </div>
+            </div>
+
+            <!-- 紧凑横向 KPI 指示栏 -->
+            <div class="live-kpi-row" id="live-kpi-row">
+              <div class="live-kpi">
+                <span class="card-icon ci-emerald" aria-hidden="true">
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="3"/></svg>
+                </span>
+                <div class="lk-body"><span class="lk-label">活动意图</span><b class="lk-val" id="kpi-active">0</b></div>
+              </div>
+              <div class="live-kpi">
+                <span class="card-icon ci-amber" aria-hidden="true">
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="10" y1="15" x2="10" y2="9"/><line x1="14" y1="15" x2="14" y2="9"/></svg>
+                </span>
+                <div class="lk-body"><span class="lk-label">挂起意图</span><b class="lk-val" id="kpi-suspended">0</b></div>
+              </div>
+              <div class="live-kpi">
+                <span class="card-icon ci-violet" aria-hidden="true">
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="18" cy="18" r="3"/><circle cx="6" cy="6" r="3"/><path d="M13 6h3a2 2 0 0 1 2 2v7"/><line x1="6" y1="9" x2="6" y2="21"/></svg>
+                </span>
+                <div class="lk-body"><span class="lk-label">最近跃迁</span><b class="lk-val" id="kpi-transitions">0</b></div>
+              </div>
+              <div class="live-kpi">
+                <span class="card-icon ci-sky" aria-hidden="true">
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg>
+                </span>
+                <div class="lk-body"><span class="lk-label">实时截图</span><b class="lk-val" id="kpi-frames">0</b></div>
+              </div>
+            </div>
+
+            <section class="wb-card live-intent-banner" id="live-intent-card" hidden>
+              <div class="wb-card-head">
+                <div class="card-head-main">
+                  <span class="card-icon ci-blue" aria-hidden="true">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7z"/><circle cx="12" cy="12" r="3"/></svg>
+                  </span>
+                  <div>
+                    <h3>实时截图意图分析</h3>
+                    <p class="wb-sub" id="live-intent-meta">基于实时手机画面研判</p>
+                  </div>
+                </div>
+                <button type="button" class="btn subtle" id="live-analyze-now">重新分析</button>
+              </div>
+              <p class="dom-summary" id="live-intent-summary"></p>
+              <div class="tag-row" id="live-intent-tags"></div>
+            </section>
+
+            <!-- 固定等高两栏监控面板 -->
+            <div class="live-layout">
+              <div class="live-col-main">
+                <section class="wb-card fixed-panel panel-threads" aria-labelledby="live-thread-title">
+                  <div class="wb-card-head">
+                    <div class="card-head-main">
+                      <span class="card-icon ci-emerald" aria-hidden="true">
+                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>
+                      </span>
+                      <div>
+                        <h3 id="live-thread-title">意图线程</h3>
+                      </div>
+                    </div>
+                  </div>
+                  <div class="panel-scroll">
+                    <div id="live-active" class="live-stack"></div>
+                    <details class="live-fold" open>
+                      <summary>挂起的意图 <span class="mini" id="live-suspended-count">0</span></summary>
+                      <div id="live-suspended" class="live-stack"></div>
+                    </details>
+                    <details class="live-fold">
+                      <summary>已清理的意图 <span class="mini" id="live-deleted-count">0</span></summary>
+                      <div id="live-deleted" class="live-stack"></div>
+                    </details>
+                  </div>
+                </section>
+
+                <section class="wb-card fixed-panel panel-transitions" aria-labelledby="live-transition-title">
+                  <div class="wb-card-head">
+                    <div class="card-head-main">
+                      <span class="card-icon ci-violet" aria-hidden="true">
+                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="18" cy="18" r="3"/><circle cx="6" cy="6" r="3"/><path d="M13 6h3a2 2 0 0 1 2 2v7"/><line x1="6" y1="9" x2="6" y2="21"/></svg>
+                      </span>
+                      <div>
+                        <h3 id="live-transition-title">意图跃迁记录</h3>
+                      </div>
+                    </div>
+                    <p id="live-trajectory-as-of" class="small muted"></p>
+                  </div>
+                  <div id="live-transitions" class="live-rail panel-scroll"></div>
+                </section>
+              </div>
+
+              <div class="live-col-side">
+                <section class="wb-card fixed-panel panel-pipeline" aria-labelledby="live-frame-title">
+                  <div class="wb-card-head">
+                    <div class="card-head-main">
+                      <span class="card-icon ci-sky" aria-hidden="true">
+                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg>
+                      </span>
+                      <div>
+                        <h3 id="live-frame-title">截图处理流水线</h3>
+                      </div>
+                    </div>
+                    <span class="pipeline-steps-mini" aria-hidden="true">OCR · VLM · 入库</span>
+                  </div>
+                  <div id="live-frames" class="live-stack panel-scroll pipeline-stage"></div>
+                </section>
+              </div>
+            </div>
+          </div>
         </div>
       </section>
 
-      <div id="filter-bar">
-        <div class="chips" id="preset-chips">
-          <button class="chip active" data-preset="24h">最近24小时</button>
-          <button class="chip" data-preset="30m">刚才30分钟</button>
-          <button class="chip" data-preset="today">今天</button>
-          <button class="chip" data-preset="yesterday">昨天</button>
-          <button class="chip" data-preset="all">全部</button>
-          <button class="chip" data-preset="custom" id="custom-chip">自定义…</button>
-        </div>
-        <select class="device-select" id="device-select" aria-label="设备">
-          <option value="">当前设备</option>
-        </select>
-        <div class="filter-meta">
-          <span>实际范围 <b id="effective-range">—</b></span>
-          <span id="index-meta">—</span>
-        </div>
-      </div>
-      <div class="custom-range" id="custom-range">
-        <input type="datetime-local" id="range-start" aria-label="开始时间">
-        <span>至</span>
-        <input type="datetime-local" id="range-end" aria-label="结束时间">
-        <button class="btn primary" id="range-apply">应用</button>
-        <button class="btn" id="range-cancel">取消</button>
-        <span class="hint">按 Asia/Shanghai 解释；结束时间不含。</span>
-      </div>
-
-      <div id="composer">
-        <div class="scope-line">
-          <span>范围 <b id="scope-text">最近24小时</b></span>
-          <span>设备 <b id="scope-device">当前设备</b></span>
-          <span id="scope-extra"></span>
-        </div>
-        <div class="composer-inner">
-          <textarea id="question" rows="1" placeholder="问一个近期行为问题，例如：最近一次发送会议安排是什么时候？" maxlength="2000"></textarea>
-          <div class="composer-side">
-            <button class="btn-send" id="send-button" aria-label="发送">↑</button>
+      <!-- 视图 3：长期画像 -->
+      <section id="profile-view" class="view-panel" aria-label="长期画像">
+        <div class="wb-wrap">
+          <div class="page-head">
+            <div class="page-title-row">
+              <h2>我的偏好画像</h2>
+              <span class="pill-badge accent" id="lupe-version-badge">v—</span>
+              <span class="pill-badge warn" id="lupe-pinned-badge" hidden>已锁定历史版本</span>
+              <button class="btn subtle" id="lupe-resume-btn" hidden>恢复自动更新</button>
+            </div>
+            <div class="page-actions">
+              <div class="subtab-bar" id="profile-subtabs">
+                <button class="subtab active" data-subtab="board">
+                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/></svg>
+                  <span>偏好概览</span>
+                </button>
+                <button class="subtab" data-subtab="history">
+                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><line x1="1.05" y1="12" x2="7" y2="12"/><line x1="17.01" y1="12" x2="22.96" y2="12"/></svg>
+                  <span>演化记录</span>
+                </button>
+                <button class="subtab" data-subtab="legacy">
+                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
+                  <span>时段复盘</span>
+                </button>
+              </div>
+              <button class="btn subtle" type="button" data-system-target="system-lupe">
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 6 13.5 15.5 8.5 10.5 1 18"/><polyline points="17 6 23 6 23 12"/></svg>
+                <span>画像评测</span>
+              </button>
+              <button class="btn primary" id="open-memory-modal-btn">
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
+                <span>记住偏好</span>
+              </button>
+              <button class="btn icon-only subtle" id="lupe-refresh-btn" title="刷新" aria-label="刷新">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg>
+              </button>
+            </div>
           </div>
-        </div>
-        <div class="composer-tools">
-          <button id="statement-button">＋ 用户补充（不计入行为索引）</button>
-          <span class="spacer"></span>
-          <span id="composer-hint">Enter 发送 · Shift+Enter 换行</span>
-        </div>
-      </div>
-      </div>
 
-      <section id="profile-view" class="view-panel" aria-label="画像">
-        <div class="profile-toolbar">
-          <div class="chips" id="profile-presets">
-            <button class="chip active" data-preset="24h">最近24小时</button>
-            <button class="chip" data-preset="30m">刚才30分钟</button>
-            <button class="chip" data-preset="today">今天</button>
-            <button class="chip" data-preset="yesterday">昨天</button>
-            <button class="chip" data-preset="all">全部</button>
-            <button class="chip" data-preset="custom" id="profile-custom-chip">自定义…</button>
+          <div id="profile-board-panel" class="subtab-panel active">
+            <div class="lupe-summary-bar" id="lupe-summary-bar"></div>
+            <div id="lupe-dimensions" class="lupe-dimensions"></div>
           </div>
-          <select class="device-select" id="profile-device" aria-label="画像设备">
-            <option value="">当前设备</option>
-          </select>
-          <button class="btn primary" id="profile-analyze">分析此范围</button>
-          <button class="btn" id="profile-refresh">刷新</button>
-          <span class="spacer"></span>
-          <span class="small muted" id="profile-watermark">—</span>
-        </div>
-        <div class="custom-range" id="profile-custom-range">
-          <input type="datetime-local" id="profile-range-start" aria-label="画像开始时间">
-          <span>至</span>
-          <input type="datetime-local" id="profile-range-end" aria-label="画像结束时间">
-          <button class="btn primary" id="profile-range-apply">应用</button>
-          <button class="btn" id="profile-range-cancel">取消</button>
-        </div>
-        <div id="profile-notice"></div>
-        <div id="profile-progress" class="profile-progress" hidden></div>
-        <div id="profile-content" class="profile-content" data-testid="profile-content">
-          <div class="empty-state small">
-            <h3>画像与意图</h3>
-            <p>按当前时间/设备范围从已确认事实推断；默认最近24小时。数据不在当前时段时可切到“全部”或自定义历史范围。未达门槛的结论只作候选，不冒充确定结论。</p>
+
+          <div id="profile-history-panel" class="subtab-panel" hidden>
+            <section class="wb-card">
+              <div class="wb-card-head"><h3>习惯例程</h3></div>
+              <button id="routine-refresh" type="button" class="btn ghost">刷新例程</button>
+              <div id="routine-list" class="system-output" aria-live="polite"></div>
+            </section>
+            <div id="lupe-history-list" class="history-timeline"></div>
+          </div>
+
+          <div id="profile-legacy-panel" class="subtab-panel" hidden>
+            <div class="profile-toolbar">
+              <div class="chips" id="profile-presets">
+                <button class="chip active" data-preset="24h">近24小时</button>
+                <button class="chip" data-preset="30m">近30分钟</button>
+                <button class="chip" data-preset="today">今天</button>
+                <button class="chip" data-preset="yesterday">昨天</button>
+                <button class="chip" data-preset="all">全部</button>
+                <button class="chip" data-preset="custom" id="profile-custom-chip">自定义…</button>
+              </div>
+              <select class="device-select" id="profile-device" aria-label="画像设备">
+                <option value="">当前设备</option>
+              </select>
+              <button class="btn primary" id="profile-analyze">分析此范围</button>
+              <button class="btn subtle" id="profile-refresh">刷新</button>
+              <span class="spacer"></span>
+              <span class="small muted" id="profile-watermark">—</span>
+            </div>
+            <div class="custom-range" id="profile-custom-range">
+              <input type="datetime-local" id="profile-range-start" aria-label="画像开始时间">
+              <span>至</span>
+              <input type="datetime-local" id="profile-range-end" aria-label="画像结束时间">
+              <button class="btn primary" id="profile-range-apply">应用</button>
+              <button class="btn subtle" id="profile-range-cancel">取消</button>
+            </div>
+            <div id="profile-notice"></div>
+            <div id="profile-progress" class="profile-progress" hidden></div>
+            <div id="profile-content" class="profile-content" data-testid="profile-content">
+              <div class="empty-box-stage lg">
+                <div class="empty-box-icon" aria-hidden="true">
+                  <svg width="42" height="42" viewBox="0 0 48 48" fill="none"><path d="M8 16L24 8L40 16V33L24 41L8 33V16Z" fill="#e2e8f0" stroke="#94a3b8" stroke-width="1.8" stroke-linejoin="round"/><path d="M8 16L24 24L40 16" stroke="#94a3b8" stroke-width="1.8" stroke-linejoin="round"/><path d="M24 24V41" stroke="#94a3b8" stroke-width="1.8"/><path d="M16 12L32 20" stroke="#cbd5e1" stroke-width="1.5" stroke-dasharray="3 3"/></svg>
+                </div>
+                <strong class="empty-box-title">选择时段开始复盘</strong>
+                <span class="empty-box-sub">独立聚类历史行为，不影响长期偏好画像</span>
+              </div>
+            </div>
           </div>
         </div>
       </section>
 
-      <section id="intent-view" class="view-panel" aria-label="当前意图">
-        <div class="profile-toolbar">
-          <div class="chips" id="intent-presets">
-            <button class="chip active" data-preset="24h">最近24小时</button>
-            <button class="chip" data-preset="30m">刚才30分钟</button>
-            <button class="chip" data-preset="today">今天</button>
-            <button class="chip" data-preset="yesterday">昨天</button>
-            <button class="chip" data-preset="all">全部</button>
+      <!-- 视图 4：时间线与系统 -->
+      <section id="timeline-view" class="view-panel" aria-label="时间线与系统">
+        <div class="wb-wrap">
+          <div class="page-head">
+            <h2 id="timeline-page-title">行为时间线</h2>
+            <div class="page-actions">
+              <div class="subtab-bar" id="timeline-subtabs">
+                <button class="subtab active" data-subtab="events">
+                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><line x1="3" y1="6" x2="3.01" y2="6"/><line x1="3" y1="12" x2="3.01" y2="12"/><line x1="3" y1="18" x2="3.01" y2="18"/></svg>
+                  <span>记录流</span>
+                </button>
+                <button class="subtab" data-subtab="system">
+                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="16" height="16" rx="2" ry="2"/><rect x="9" y="9" width="6" height="6"/><line x1="9" y1="1" x2="9" y2="4"/><line x1="15" y1="1" x2="15" y2="4"/><line x1="9" y1="20" x2="9" y2="23"/><line x1="15" y1="20" x2="15" y2="23"/><line x1="20" y1="9" x2="23" y2="9"/><line x1="20" y1="14" x2="23" y2="14"/><line x1="1" y1="9" x2="4" y2="9"/><line x1="1" y1="14" x2="4" y2="14"/></svg>
+                  <span>系统与评测</span>
+                </button>
+              </div>
+              <button class="btn icon-only subtle" id="timeline-refresh-btn" title="刷新" aria-label="刷新">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg>
+              </button>
+            </div>
           </div>
-          <button class="btn" id="intent-refresh">刷新</button>
-          <span class="spacer"></span>
-          <span class="small muted" id="intent-watermark">—</span>
+
+          <div id="timeline-events-panel" class="subtab-panel active">
+            <div class="timeline-filters">
+              <select id="tl-app-filter" class="device-select" aria-label="按应用筛选">
+                <option value="">全部应用</option>
+              </select>
+              <div class="tl-search-wrap">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+                <input type="search" id="tl-search" class="tl-input" placeholder="搜索事件摘要或关键词…">
+              </div>
+              <label class="tl-check"><input type="checkbox" id="tl-owner-only"><span>仅本人行为</span></label>
+              <label class="tl-check"><input type="checkbox" id="tl-persistent-only"><span>仅已固化</span></label>
+              <span class="spacer"></span>
+              <span class="small muted" id="tl-total-meta">—</span>
+              <button type="button" class="btn subtle" id="tl-expand-all">展开全部</button>
+            </div>
+            <div id="timeline-list" class="timeline-groups"></div>
+            <div class="timeline-more-wrap">
+              <button class="btn subtle" id="tl-load-more" hidden>加载更多</button>
+            </div>
+          </div>
+
+          <div id="timeline-system-panel" class="subtab-panel" hidden>
+            <div class="section-header-bar">
+              <span class="section-bar-ico" aria-hidden="true">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="2" width="20" height="8" rx="2" ry="2"/><rect x="2" y="14" width="20" height="8" rx="2" ry="2"/><line x1="6" y1="6" x2="6.01" y2="6"/><line x1="6" y1="18" x2="6.01" y2="18"/></svg>
+              </span>
+              <h3 class="system-section-title">外部服务与端侧接入</h3>
+            </div>
+            <div class="system-grid system-services">
+              <section class="wb-card" id="system-mobile">
+                <div class="wb-card-head">
+                  <div class="card-head-main">
+                    <span class="card-icon ci-sky" aria-hidden="true">
+                      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="2" width="12" height="20" rx="2.5"/><path d="M12 18h.01"/></svg>
+                    </span>
+                    <div>
+                      <h4>鸿蒙 / 移动端只读服务</h4>
+                    </div>
+                  </div>
+                </div>
+                <p class="system-hint">供鸿蒙客户端或手机浏览器只读查看画像与事件流。</p>
+                <div id="mobile-service-summary" class="system-output" aria-live="polite"></div>
+                <div class="system-actions">
+                  <label>端口 <input id="mobile-port" type="number" min="1024" max="65535" value="8769"></label>
+                  <button class="btn primary" type="button" id="mobile-start">开启端口</button>
+                  <button class="btn danger" type="button" id="mobile-stop" hidden>停止端口</button>
+                  <button class="btn subtle" type="button" id="mobile-check">检测连通性</button>
+                  <a class="btn subtle" href="/static/harmony_preview.html" id="mobile-preview" target="_blank" rel="noopener">鸿蒙端预览</a>
+                </div>
+                <div id="mobile-service-message" class="system-output small" role="status"></div>
+              </section>
+
+              <section class="wb-card" id="system-scheduler">
+                <div class="wb-card-head">
+                  <div class="card-head-main">
+                    <span class="card-icon ci-indigo" aria-hidden="true">
+                      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="16" height="16" rx="2"/><rect x="9" y="9" width="6" height="6"/><line x1="9" y1="1" x2="9" y2="4"/><line x1="15" y1="1" x2="15" y2="4"/><line x1="9" y1="20" x2="9" y2="23"/><line x1="15" y1="20" x2="15" y2="23"/></svg>
+                    </span>
+                    <div>
+                      <h4>模型调度器队列</h4>
+                    </div>
+                  </div>
+                </div>
+                <p class="system-hint">前台问答与后台评测串行排队状态。</p>
+                <div id="scheduler-summary" class="system-output"></div>
+              </section>
+
+              <section class="wb-card" id="system-episodic">
+                <div class="wb-card-head">
+                  <div class="card-head-main">
+                    <span class="card-icon ci-violet" aria-hidden="true">
+                      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>
+                    </span>
+                    <div>
+                      <h4>v2 迭代式情景记忆</h4>
+                    </div>
+                  </div>
+                </div>
+                <p class="system-hint">多轮检索规划与时间邻域扩展，适合长程事件重建。</p>
+                <div id="episodic-summary" class="system-output" aria-live="polite"></div>
+                <div class="system-actions">
+                  <button class="btn primary" type="button" id="episodic-start">启动服务</button>
+                  <button class="btn danger" type="button" id="episodic-stop" hidden>停止服务</button>
+                  <a class="btn subtle" id="episodic-open" target="_blank" rel="noopener" hidden>打开情景记忆</a>
+                </div>
+                <div id="episodic-message" class="system-output small" role="status"></div>
+              </section>
+
+              <section class="wb-card">
+                <div class="wb-card-head">
+                  <div class="card-head-main">
+                    <span class="card-icon ci-emerald" aria-hidden="true">
+                      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5"/><path d="M3 12c0 1.66 4 3 9 3s9-1.34 9-3"/></svg>
+                    </span>
+                    <div>
+                      <h4>主服务与数据源</h4>
+                    </div>
+                  </div>
+                </div>
+                <div id="sys-health-box" class="kv-grid"></div>
+                <details class="system-details">
+                  <summary>记忆引擎配置</summary>
+                  <div id="sys-layered-box" class="kv-grid"></div>
+                </details>
+              </section>
+            </div>
+
+            <div class="section-header-bar">
+              <span class="section-bar-ico" aria-hidden="true">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg>
+              </span>
+              <h3 class="system-section-title">意图分析评测与自优化</h3>
+            </div>
+            <div class="eval-grid">
+              <section class="wb-card" id="system-proactive">
+                <div class="wb-card-head">
+                  <div class="card-head-main">
+                    <span class="card-icon ci-amber" aria-hidden="true">
+                      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="22" y1="12" x2="18" y2="12"/><line x1="6" y1="12" x2="2" y2="12"/><line x1="12" y1="6" x2="12" y2="2"/><line x1="12" y1="22" x2="12" y2="18"/></svg>
+                    </span>
+                    <div>
+                      <h4>主动介入四象限评测</h4>
+                    </div>
+                  </div>
+                </div>
+                <div id="eval-proactive-box">
+                  <p class="system-hint">量化触达准确度与防打扰效果。</p>
+                  <details class="system-details">
+                    <summary>数据集格式说明</summary>
+                    <p class="small muted">上传 UTF-8 JSON 数组或 JSONL（最大 5 MB）。</p>
+                    <pre id="proactive-example" class="coverage-pre"></pre>
+                  </details>
+                  <div class="system-actions">
+                    <label class="btn subtle" for="proactive-file">上传数据集</label>
+                    <input type="file" id="proactive-file" accept=".json,.jsonl" class="system-file">
+                    <a class="btn subtle" href="/api/eval/proactive/template?download=1">格式模板</a>
+                    <button class="btn primary" type="button" id="proactive-sample">示例试跑</button>
+                  </div>
+                  <div id="proactive-eval-result" class="system-output" aria-live="polite"></div>
+                  <div id="proactive-live-stats" class="small muted"></div>
+                </div>
+              </section>
+
+              <section class="wb-card" id="system-po4isr">
+                <div class="wb-card-head">
+                  <div class="card-head-main">
+                    <span class="card-icon ci-blue" aria-hidden="true">
+                      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/><line x1="1" y1="14" x2="7" y2="14"/><line x1="9" y1="8" x2="15" y2="8"/><line x1="17" y1="16" x2="23" y2="16"/></svg>
+                    </span>
+                    <div>
+                      <h4>短期意图优化（PO4ISR）</h4>
+                    </div>
+                  </div>
+                </div>
+                <div id="eval-po4isr-box">
+                  <p class="system-hint">检验跨应用会话下一步意图排序与提示词优化。</p>
+                  <div id="po4isr-ready" class="small muted system-output"></div>
+                  <p id="po4isr-auto" class="small muted" role="status"></p>
+                  <button class="btn subtle" type="button" id="po4isr-rollback">回滚到默认提示词</button>
+                  <form id="po4isr-form" class="system-actions po4isr-form">
+                    <div class="po4isr-fields">
+                      <label>轮次 <input type="number" name="rounds" min="1" max="3" value="1" required></label>
+                      <label>预算 <input type="number" name="budget" min="1" max="20" value="8" required></label>
+                      <label>候选 <input type="number" name="candidate_count" min="2" max="20" value="10" required></label>
+                    </div>
+                    <div class="po4isr-submit-row">
+                      <label class="tl-check"><input type="checkbox" name="publish"><span>更优时自动发布</span></label>
+                      <button class="btn primary" type="submit">开始优化</button>
+                    </div>
+                  </form>
+                  <div id="po4isr-job" class="system-output small" aria-live="polite"></div>
+                  <div id="po4isr-result" class="system-output"></div>
+                </div>
+              </section>
+
+              <section class="wb-card" id="system-lupe">
+                <div class="wb-card-head">
+                  <div class="card-head-main">
+                    <span class="card-icon ci-violet" aria-hidden="true">
+                      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 6 13.5 15.5 8.5 10.5 1 18"/><polyline points="17 6 23 6 23 12"/></svg>
+                    </span>
+                    <div>
+                      <h4>长期画像效用（LUPE）</h4>
+                    </div>
+                  </div>
+                </div>
+                <div id="eval-lupe-box">
+                  <p class="system-hint">按时间回测画像预测效用并导出 GRPO 训练数据。</p>
+                  <div id="lupe-ready" class="small muted system-output"></div>
+                  <button class="btn ghost" type="button" id="routine-eval">评估例程误报</button>
+                  <div id="routine-eval-result" class="system-output" aria-live="polite"></div>
+                  <div class="system-actions">
+                    <button class="btn primary" type="button" id="lupe-run">运行效用回测</button>
+                    <span class="small muted">样本导出就绪（等待外部训练环境）</span>
+                    <button class="btn subtle" type="button" id="grpo-preview">导出 GRPO (JSONL)</button>
+                  </div>
+                  <div id="lupe-job" class="system-output small" aria-live="polite"></div>
+                  <div id="lupe-result" class="system-output"></div>
+                  <div id="grpo-result" class="system-output" aria-live="polite"></div>
+                </div>
+              </section>
+            </div>
+
+            <section class="wb-card" id="eval-reports-card" hidden>
+              <div class="wb-card-head"><h3>离线评测报告</h3></div>
+              <div id="eval-reports-box"></div>
+            </section>
+          </div>
         </div>
-        <div id="intent-notice"></div>
-        <div id="intent-content" class="profile-content" data-testid="intent-content"></div>
       </section>
     </main>
+  </div>
+
+  <!-- 连接手机与实时采集弹窗 -->
+  <div class="modal" id="phone-modal" role="dialog" aria-modal="true" aria-labelledby="phone-modal-title">
+    <div class="modal-card" style="max-width:620px">
+      <div class="modal-head">
+        <h3 id="phone-modal-title">连接手机 · 实时意图分析</h3>
+        <button class="modal-close" data-close="phone-modal" aria-label="关闭">×</button>
+      </div>
+      <div class="modal-body">
+        <div class="phone-status-card" id="phone-status-card">
+          <div class="ps-left">
+            <span class="phone-dot large" id="pm-dot"></span>
+            <div>
+              <strong id="pm-state-text">未连接</strong>
+              <div class="small muted" id="pm-state-sub">选择采集间隔并连接手机，即可实时截屏并分析用户意图</div>
+            </div>
+          </div>
+          <span class="pill-badge" id="pm-frames-badge">0 帧</span>
+        </div>
+
+        <div class="pm-section">
+          <label class="pm-label">截图采集间隔</label>
+          <div class="interval-group" id="pm-intervals">
+            <button type="button" class="interval-btn" data-interval="2">2s 极速</button>
+            <button type="button" class="interval-btn active" data-interval="5">5s 推荐</button>
+            <button type="button" class="interval-btn" data-interval="10">10s 均衡</button>
+            <button type="button" class="interval-btn" data-interval="20">20s 省流</button>
+          </div>
+        </div>
+
+        <div class="pm-section">
+          <label class="pm-label">连接方式</label>
+          <div class="subtab-bar pm-modes" id="pm-modes">
+            <button type="button" class="subtab active" data-mode="screen">投屏窗口实时采集</button>
+            <button type="button" class="subtab" data-mode="bridge">USB / HDC 手机直连</button>
+          </div>
+
+          <div id="pm-mode-screen" class="pm-mode-box">
+            <p class="small muted">选择电脑上的手机投屏窗口（如华为多屏协同、Scrcpy 或模拟器），浏览器将按选定间隔自动截屏上传并实时分析意图。</p>
+            <div class="pm-preview-wrap" id="pm-preview-wrap" hidden>
+              <video id="pm-video" autoplay muted playsinline></video>
+              <div class="pm-preview-meta" id="pm-preview-meta">等待首帧…</div>
+            </div>
+            <div class="pm-btn-row">
+              <button type="button" class="btn primary" id="pm-start-screen">选择投屏窗口并开始采集</button>
+              <button type="button" class="btn danger" id="pm-stop-screen" hidden>停止采集</button>
+            </div>
+          </div>
+
+          <div id="pm-mode-bridge" class="pm-mode-box" hidden>
+            <p class="small muted">将鸿蒙/安卓手机通过 USB 连接到电脑，开启服务端接收后运行下方一键命令，即可按选定间隔自动截屏推送。</p>
+            <div class="pm-cmd-box">
+              <code id="pm-bridge-cmd">.\scripts\live_capture_upload.ps1 -IntervalSeconds 5</code>
+              <button type="button" class="btn-inline" id="pm-copy-cmd">复制</button>
+            </div>
+            <div class="pm-btn-row">
+              <button type="button" class="btn primary" id="pm-start-bridge">开启服务端实时接收</button>
+              <a class="btn subtle" id="pm-download-script" href="/api/live/phone/script?interval=5">下载采集脚本</a>
+              <button type="button" class="btn subtle" id="pm-start-usb" hidden>服务端直连 USB 手机</button>
+            </div>
+            <p class="small muted" id="pm-usb-note"></p>
+          </div>
+        </div>
+
+        <div class="pm-intent-box" id="pm-intent-box" hidden>
+          <div class="pm-intent-head">
+            <strong>实时分析到的用户意图</strong>
+            <button type="button" class="btn-inline" id="pm-analyze-btn">刷新分析</button>
+          </div>
+          <p id="pm-intent-text"></p>
+          <div class="tag-row" id="pm-intent-tags"></div>
+        </div>
+
+        <div class="modal-actions">
+          <button type="button" class="btn subtle" id="pm-open-live">打开实时监控</button>
+          <button type="button" class="btn danger" id="pm-disconnect" hidden>断开连接</button>
+          <button type="button" class="btn subtle" data-close="phone-modal">关闭</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 右下角轻量主动建议提醒 -->
+  <div id="proactive-toast" class="proactive-toast" hidden role="status">
+    <div class="pt-head">
+      <strong id="pt-title">新建议</strong>
+      <button type="button" class="pt-close" id="pt-close" aria-label="关闭">×</button>
+    </div>
+    <p id="pt-body"></p>
+    <div class="pt-actions">
+      <button type="button" class="btn primary" id="pt-open">查看详情</button>
+    </div>
+  </div>
+
+  <!-- 结构化草稿弹窗 -->
+  <div class="modal" id="draft-modal" role="dialog" aria-modal="true" aria-labelledby="draft-modal-title">
+    <div class="modal-card" style="max-width:720px">
+      <div class="modal-head">
+        <h3 id="draft-modal-title">草稿提纲</h3>
+        <button class="modal-close" data-close="draft-modal" aria-label="关闭">×</button>
+      </div>
+      <div class="modal-body" id="draft-modal-body"></div>
+    </div>
+  </div>
+
+  <!-- 修改偏好弹窗 -->
+  <div class="modal" id="lupe-edit-modal" role="dialog" aria-modal="true" aria-labelledby="lupe-edit-title">
+    <div class="modal-card" style="max-width:520px">
+      <div class="modal-head">
+        <h3 id="lupe-edit-title">修改偏好描述</h3>
+        <button class="modal-close" data-close="lupe-edit-modal" aria-label="关闭">×</button>
+      </div>
+      <div class="modal-body">
+        <p class="small muted" style="margin-top:0">保存后将自动锁定，后续画像演化会优先尊重你的表述。</p>
+        <div class="form-row">
+          <label for="lupe-edit-label">主题</label>
+          <input type="text" id="lupe-edit-label" readonly>
+        </div>
+        <div class="form-row">
+          <label for="lupe-edit-text">描述</label>
+          <textarea id="lupe-edit-text" maxlength="300"></textarea>
+        </div>
+        <div class="modal-actions">
+          <button class="btn subtle" data-close="lupe-edit-modal">取消</button>
+          <button class="btn primary" id="lupe-edit-submit">保存并锁定</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 偏好证据弹窗 -->
+  <div class="modal" id="lupe-evidence-modal" role="dialog" aria-modal="true" aria-labelledby="lupe-evidence-title">
+    <div class="modal-card" style="max-width:760px">
+      <div class="modal-head">
+        <h3 id="lupe-evidence-title">偏好证据</h3>
+        <button class="modal-close" data-close="lupe-evidence-modal" aria-label="关闭">×</button>
+      </div>
+      <div class="modal-body" id="lupe-evidence-body"></div>
+    </div>
   </div>
 
   <!-- 事件详情 -->
@@ -200,7 +988,7 @@
         <button class="btn ghost" id="viewer-next">下一张 →</button>
         <span class="spacer"></span>
         <span id="viewer-meta"></span>
-        <button class="btn" id="viewer-original">加载原图</button>
+        <button class="btn subtle" id="viewer-original">加载原图</button>
         <button class="btn ghost" id="viewer-all">全部截图</button>
       </div>
     </div>
@@ -208,17 +996,20 @@
 
   <!-- 反馈 -->
   <div class="modal" id="feedback-modal" role="dialog" aria-modal="true" aria-labelledby="feedback-title">
-    <div class="modal-card" style="max-width:560px">
+    <div class="modal-card" style="max-width:540px">
       <div class="modal-head">
         <h3 id="feedback-title">标错 / 补充</h3>
         <button class="modal-close" data-close="feedback-modal" aria-label="关闭">×</button>
       </div>
       <div class="modal-body">
-        <p class="small muted" style="margin-top:0">反馈进入待复核，不会覆盖源事件或历史回答；行为检索仍以事件库为准。</p>
+        <p class="small muted" style="margin-top:0">反馈仅进入待复核队列，不会篡改原始记录。</p>
         <div class="form-row">
           <label for="feedback-kind">类型</label>
           <select id="feedback-kind">
             <option value="correction">标错（主体/动作/事实）</option>
+            <option value="thumbs_up">有帮助（点赞）</option>
+            <option value="thumbs_down">没帮助（点踩）</option>
+            <option value="preference_inaccurate">偏好不准</option>
             <option value="supplement">补充说明</option>
             <option value="citation">引用/截图不对应</option>
             <option value="other">其他</option>
@@ -226,15 +1017,16 @@
         </div>
         <div class="form-row">
           <label for="feedback-comment">说明</label>
-          <textarea id="feedback-comment" placeholder="例如：这条是对方发送，不是机主发送；截图里没有完成页。"></textarea>
+          <textarea id="feedback-comment" placeholder="描述需要更正的地方…"></textarea>
         </div>
         <div class="form-row">
           <label for="feedback-suggested">建议改写（可选）</label>
-          <textarea id="feedback-suggested" style="min-height:60px" placeholder="希望记录/回答改成什么"></textarea>
+          <textarea id="feedback-suggested" style="min-height:60px" placeholder="希望改成什么"></textarea>
         </div>
+        <div id="feedback-profile-refs" class="system-output" hidden></div>
         <div class="modal-actions">
-          <button class="btn" data-close="feedback-modal">取消</button>
-          <button class="btn primary" id="feedback-submit">提交待复核</button>
+          <button class="btn subtle" data-close="feedback-modal">关闭</button>
+          <button class="btn primary" id="feedback-submit">提交</button>
         </div>
       </div>
     </div>
@@ -242,20 +1034,20 @@
 
   <!-- 用户补充 -->
   <div class="modal" id="statement-modal" role="dialog" aria-modal="true" aria-labelledby="statement-title">
-    <div class="modal-card" style="max-width:560px">
+    <div class="modal-card" style="max-width:540px">
       <div class="modal-head">
-        <h3 id="statement-title">补充一条用户陈述</h3>
+        <h3 id="statement-title">补充对话背景</h3>
         <button class="modal-close" data-close="statement-modal" aria-label="关闭">×</button>
       </div>
       <div class="modal-body">
-        <p class="small muted" style="margin-top:0">保存为“用户陈述”，只用于对话理解，不写入行为索引；回答采用时会标注“按你补充的信息”。</p>
+        <p class="small muted" style="margin-top:0">仅用于当前对话理解，不会写入行为记录库。</p>
         <div class="form-row">
           <label for="statement-text">补充内容</label>
-          <textarea id="statement-text" placeholder="例如：早上那段是我在帮同事查资料，不是我自己要买。"></textarea>
+          <textarea id="statement-text" placeholder="例如：早上那段是在帮同事查资料，不是我自己要买。"></textarea>
         </div>
         <div class="modal-actions">
-          <button class="btn" data-close="statement-modal">取消</button>
-          <button class="btn primary" id="statement-submit">保存补充</button>
+          <button class="btn subtle" data-close="statement-modal">取消</button>
+          <button class="btn primary" id="statement-submit">保存</button>
         </div>
       </div>
     </div>
@@ -263,15 +1055,15 @@
 
   <!-- 确认 -->
   <div class="modal" id="confirm-modal" role="dialog" aria-modal="true" aria-labelledby="confirm-title">
-    <div class="modal-card" style="max-width:440px">
+    <div class="modal-card" style="max-width:420px">
       <div class="modal-head">
-        <h3 id="confirm-title">确认</h3>
+        <h3 id="confirm-title">确认操作</h3>
         <button class="modal-close" data-close="confirm-modal" aria-label="关闭">×</button>
       </div>
       <div class="modal-body">
         <p id="confirm-text" style="margin-top:0"></p>
         <div class="modal-actions">
-          <button class="btn" data-close="confirm-modal">取消</button>
+          <button class="btn subtle" data-close="confirm-modal">取消</button>
           <button class="btn danger" id="confirm-ok">删除</button>
         </div>
       </div>
@@ -279,9 +1071,9 @@
   </div>
 
   <div class="modal" id="profile-detail-modal" role="dialog" aria-modal="true" aria-labelledby="profile-detail-title">
-    <div class="modal-card" style="max-width:900px">
+    <div class="modal-card" style="max-width:880px">
       <div class="modal-head">
-        <h3 id="profile-detail-title">画像结论详情</h3>
+        <h3 id="profile-detail-title">画像详情</h3>
         <button class="modal-close" data-close="profile-detail-modal" aria-label="关闭">×</button>
       </div>
       <div class="modal-body" id="profile-detail-body"></div>
@@ -289,19 +1081,19 @@
   </div>
 
   <div class="modal" id="memory-modal" role="dialog" aria-modal="true" aria-labelledby="memory-title">
-    <div class="modal-card" style="max-width:600px">
+    <div class="modal-card" style="max-width:560px">
       <div class="modal-head">
-        <h3 id="memory-title">记住一条独立记忆</h3>
+        <h3 id="memory-title">记住一条偏好</h3>
         <button class="modal-close" data-close="memory-modal" aria-label="关闭">×</button>
       </div>
       <div class="modal-body">
-        <p class="small muted" style="margin-top:0">只有你明确点击“记住”才保存为独立用户记忆；普通聊天不会变成画像事实。记忆与截图行为证据分开显示，可随时撤销。</p>
+        <p class="small muted" style="margin-top:0">明确保存后才会成为个人记忆，可随时撤销。</p>
         <div class="form-row">
-          <label for="memory-statement">要记住的内容</label>
-          <textarea id="memory-statement" placeholder="例如：记住我最近在准备周五的项目例会汇报，不想买新车。"></textarea>
+          <label for="memory-statement">希望我记住什么</label>
+          <textarea id="memory-statement" placeholder="例如：最近在准备周五的项目汇报；买数码产品更看重轻便。"></textarea>
         </div>
         <div class="form-row">
-          <label for="memory-from">生效起点（可选）</label>
+          <label for="memory-from">生效开始（可选）</label>
           <input type="datetime-local" id="memory-from">
         </div>
         <div class="form-row">
@@ -309,7 +1101,7 @@
           <input type="datetime-local" id="memory-to">
         </div>
         <div class="modal-actions">
-          <button class="btn" data-close="memory-modal">取消</button>
+          <button class="btn subtle" data-close="memory-modal">取消</button>
           <button class="btn primary" id="memory-submit">记住</button>
         </div>
       </div>
@@ -317,7 +1109,9 @@
   </div>
 
   <div id="toast" role="status"></div>
-  <script type="module" src="/static/app.js?v=20261111d"></script>
-  <script type="module" src="/static/profile.js?v=20261111b"></script>
+  <script type="module" src="/static/app.js?v=20261204-closure"></script>
+  <script type="module" src="/static/profile.js?v=20261204-ui-v2"></script>
+  <script type="module" src="/static/layered.js?v=20261204-closure"></script>
+  <script type="module" src="/static/live.js?v=20261204-ui-v2"></script>
 </body>
 </html>

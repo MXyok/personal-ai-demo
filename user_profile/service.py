@@ -233,6 +233,7 @@ class ProfileService:
                 "fact_id": primary.fact_id, "frame_id": primary.primary_frame_id,
                 "verdict": verdict, "reason": str(result.get("reason") or "")[:200],
                 "cached": bool(result.get("cached")),
+                "raw_response": str(result.get("raw_response") or "")[:4000],
             })
             if verdict == "supports":
                 supports += 1

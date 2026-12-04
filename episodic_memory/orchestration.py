@@ -286,6 +286,11 @@ class Orchestrator:
         self.builder = EventBuilder(config, self.repo, self.index, self.llm, self.embedding)
         self.validator = EventValidator(self.repo)
         self.memory = EventMemory(self.repo, self.index)
+        self.layered = None
+        if config.settings.get("layered.enabled") is True and config.settings.section("retrieval"):
+            from memory_core.service import LayeredMemory
+
+            self.layered = LayeredMemory(config.settings.source)
         self._answer_prompt: str | None = None
         self._current_query_id = ""
 
@@ -351,7 +356,17 @@ class Orchestrator:
         query_id = self.repo.create_query(question, query_type="",
                                           time_range=time_range)
         self._current_query_id = query_id
-        plan = self.retriever.planner.plan(question)
+        context = self.layered.context() if self.layered is not None else {}
+        if context.get("device_id") != self.config.get("device_id"):
+            context = {}
+        short = (context.get("short") or {}).get("dominant_short_term_intent") or {}
+        entities = short.get("entities") or []
+        recent_reference = re.search(r"(?:刚才|刚刚|方才).{0,8}(?:那个|这个|那款|那篇|那家|那条)", question)
+        if (time_range is None and recent_reference and len(entities) == 1
+                and short.get("confidence", 0) >= 0.7):
+            plan = self.retriever.planner.plan(f"{question}（所指对象：{entities[0][:60]}）")
+        else:
+            plan = self.retriever.planner.plan(question)
         if time_range:
             plan.time_range = time_range
         else:
@@ -412,7 +427,8 @@ class Orchestrator:
         outcome.gaps = merged_gaps[:10]
 
         events = self._reconstruct(query_id, question, outcome, plan)
-        answer, caveats = self._answer(question, outcome, events)
+        answer, caveats = self._answer(question, outcome, events,
+                                       preference_text=(context.get("long") or {}).get("text", ""))
         gaps = outcome.gaps + [item for item in caveats if item not in outcome.gaps]
         elapsed = time.perf_counter() - started
         calls = self.repo.call_summary(query_id)
@@ -484,7 +500,7 @@ class Orchestrator:
 
     # ------------------------------------------------------------------ 回答
     def _answer(self, question: str, outcome: RetrievalOutcome,
-                events: Sequence[dict[str, Any]]) -> tuple[str, list[str]]:
+                events: Sequence[dict[str, Any]], *, preference_text: str = "") -> tuple[str, list[str]]:
         caveats: list[str] = []
         if not outcome.hits:
             return ("没有检索到与问题相关的历史截图。可能原因：时间范围内没有采集数据，"
@@ -516,6 +532,8 @@ class Orchestrator:
                   .replace("{{EVIDENCE}}", "\n".join(evidence_lines))
                   .replace("{{GAPS}}", "\n".join(f"- {gap}" for gap in outcome.gaps) or "（无）")
                   .replace("{{SUFFICIENT}}", "是" if outcome.sufficient else "否"))
+        if preference_text:
+            prompt += "\n用户偏好仅用于选择和表达，仍须引用当前证据：" + preference_text[:800]
         system = ("你是个人情景记忆助手。只根据给出的证据截图与事件回答，"
                   "在句末用 [S:xxxxxx] 标注依据；没有证据的内容不要写。只输出 JSON。")
         try:
@@ -689,6 +707,8 @@ figcaption{{font-size:11px;color:#64748b;margin-top:4px}}
 </header><main>{''.join(cards)}</main></body></html>"""
 
     def close(self) -> None:
+        if self.layered is not None:
+            self.layered.close()
         try:
             self.conn.close()
         except Exception:  # noqa: BLE001

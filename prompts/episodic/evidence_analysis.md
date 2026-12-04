@@ -28,7 +28,7 @@
 
 - 证据里没有出现的实体、行为、时间，不得写入输出。
 - `next_queries` 的 `indexes` 只能取：semantic、keyword、entity、temporal、app、activity。
-- 如果连续没有新证据，或预算即将用尽，应把 `sufficiency.sufficient` 设为 true 或给出停止理由。
+- 连续没有新证据或预算即将用尽不代表证据充分；证据不足时保持 `sufficiency.sufficient=false`，可设置 `stop=true` 并在 information_gaps 中说明缺口。
 - 只在证据确实不足时判定 sufficient=false。
 - 只输出 JSON。
 

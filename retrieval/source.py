@@ -369,7 +369,7 @@ class SourceReader:
 
         frames: dict[str, dict[str, Any]] = {}
         for row in conn.execute(
-            "SELECT frame_id,seq,capture_time,capture_utc,order_key,sha256,source_path,input_hash "
+            "SELECT frame_id,seq,capture_time,capture_utc,order_key,sha256,source_path,input_hash,input_metadata_json "
             "FROM run_frames WHERE run_id=? ORDER BY seq",
             (run_id,),
         ):
@@ -389,7 +389,15 @@ class SourceReader:
             members.sort(key=lambda fid: int(frames.get(fid, {}).get("seq") or 0))
 
         evidence_text: dict[str, dict[str, str]] = {}
-        evidence_frame_ids = sorted({fid for ids in fact_frame_ids.values() for fid in ids})
+        targets = {fid for ids in fact_frame_ids.values() for fid in ids}
+        targets.update(str(fact["observed_frame_id"]) for facts_for_event in facts_by_event.values()
+                       for fact in facts_for_event if fact.get("observed_frame_id"))
+        needed = targets.copy()
+        for members in event_members.values():
+            for i, fid in enumerate(members):
+                if fid in targets:
+                    needed.update(members[max(0, i - 4):i])
+        evidence_frame_ids = sorted(needed)
         for start in range(0, len(evidence_frame_ids), 400):
             chunk = evidence_frame_ids[start:start + 400]
             marks = ",".join("?" for _ in chunk)
@@ -434,6 +442,25 @@ class SourceReader:
         )
 
     # ------------------------------------------------------------------ 事件详情
+    def frame_texts(self, run_id: str, frame_ids: list[str]) -> dict[str, dict[str, str]]:
+        def read(conn: sqlite3.Connection) -> dict[str, dict[str, str]]:
+            result = {}
+            conn.execute("BEGIN")
+            for start in range(0, len(frame_ids), 400):
+                batch = frame_ids[start:start + 400]
+                marks = ",".join("?" for _ in batch)
+                rows = conn.execute(
+                    f"SELECT frame_id,description_text,ocr_text FROM run_frames "
+                    f"WHERE run_id=? AND frame_id IN ({marks})", [run_id, *batch],
+                )
+                for row in rows:
+                    result[row["frame_id"]] = {
+                        "description": row["description_text"] or "", "ocr": row["ocr_text"] or "",
+                    }
+            return result
+
+        return self._read(read)
+
     def load_event_detail(self, run_id: str, event_id: str) -> dict[str, Any] | None:
         def read(conn: sqlite3.Connection) -> dict[str, Any] | None:
             conn.execute("BEGIN")

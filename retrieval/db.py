@@ -15,7 +15,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Iterable
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 
 
 def utc_now() -> str:
@@ -245,6 +245,15 @@ CREATE TABLE IF NOT EXISTS feedback (
     resolved_at TEXT
 );
 
+CREATE TABLE IF NOT EXISTS layered_query_refs (
+    request_id TEXT NOT NULL REFERENCES query_requests(request_id) ON DELETE CASCADE,
+    device_id TEXT NOT NULL, run_id TEXT NOT NULL, kind TEXT NOT NULL, ref_key TEXT NOT NULL,
+    label TEXT NOT NULL, version INTEGER,
+    PRIMARY KEY(request_id,kind,ref_key)
+);
+CREATE INDEX IF NOT EXISTS layered_query_refs_scope ON layered_query_refs(device_id,run_id);
+CREATE INDEX IF NOT EXISTS query_feedback_request ON feedback(request_id,created_at);
+
 CREATE TABLE IF NOT EXISTS retrieval_audit (
     audit_id TEXT PRIMARY KEY,
     request_id TEXT REFERENCES query_requests(request_id) ON DELETE SET NULL,
@@ -274,6 +283,21 @@ def init_db(path: str | Path) -> None:
         if applied < SCHEMA_VERSION:
             for statement in _split_sql(_DDL):
                 conn.execute(statement)
+            if applied < 2:
+                conn.execute("""
+                    INSERT OR IGNORE INTO layered_query_refs
+                    SELECT q.request_id,s.device_id,s.run_id,
+                           CASE WHEN json_extract(c.value,'$.lupe_dimension')='routine' THEN 'lupe_routine'
+                                ELSE 'lupe_preference' END,
+                           json_extract(c.value,'$.lupe_key'),
+                           COALESCE(json_extract(c.value,'$.display_summary'),json_extract(c.value,'$.lupe_key')),
+                           json_extract(c.value,'$.lupe_version')
+                    FROM query_requests q JOIN source_snapshots s ON s.snapshot_id=q.source_snapshot_id
+                    JOIN messages m ON m.message_id=q.assistant_message_id,
+                         json_each(CASE WHEN json_valid(m.citations_json) THEN m.citations_json ELSE '[]' END) c
+                    WHERE CASE WHEN c.type='object' THEN json_extract(c.value,'$.type')='lupe'
+                          AND json_extract(c.value,'$.lupe_key') IS NOT NULL ELSE 0 END
+                """)
             conn.execute(
                 "INSERT OR REPLACE INTO schema_migrations(version, applied_at, checksum) VALUES (?,?,?)",
                 (SCHEMA_VERSION, utc_now(), _checksum(_DDL)),

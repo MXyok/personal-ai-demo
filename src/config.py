@@ -129,6 +129,25 @@ _DEFAULTS: dict[str, Any] = {
         "clips": "data/event_validation/clips",
         "output": "data/event_validation/results",
     },
+    "layered": {
+        "pirf_window_size": 10,
+        "formal_watch": {
+            "enabled": False,
+            "manifest_dir": "data/live_capture/manifests",
+            "input_root": "data/live_capture/live_input",
+            "stream_id": "live-default",
+            "device_id": "live-default",
+            "frames_per_poll": 16,
+        },
+        "live_ingest": {
+            "enabled": False,
+            "incoming_dir": "data/live_capture/incoming",
+            "filter_lockscreen": True,
+            "dedupe_sha256": True,
+            "max_upload_mb": 20,
+            "sync_wait_timeout_seconds": 0,
+        },
+    },
     "output": {"language": "zh-CN", "format": "markdown", "comment_footer": True},
 }
 

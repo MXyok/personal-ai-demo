@@ -865,10 +865,17 @@ class CallObserver:
         response = None
         input_tokens = output_tokens = None
         if payload is not None:
-            message = payload.get("message") or {}
+            choices = payload.get("choices") or []
+            if choices:
+                message = choices[0].get("message") or {}
+                usage = payload.get("usage") or {}
+                input_tokens = usage.get("prompt_tokens")
+                output_tokens = usage.get("completion_tokens")
+            else:
+                message = payload.get("message") or {}
+                input_tokens = payload.get("prompt_eval_count")
+                output_tokens = payload.get("eval_count")
             response = str(message.get("content") or "")
-            input_tokens = payload.get("prompt_eval_count")
-            output_tokens = payload.get("eval_count")
         self.store.finish_call(
             call_id,
             status=status,

@@ -45,8 +45,8 @@ import requests
 from .imaging import EncodedImage, ImagePrepError, ImageSource, prepare_image
 from .ocr import OCRResult
 
-DEFAULT_ENDPOINT = os.environ.get("VLM_SERVICE_URL", "http://192.168.0.215:11434")
-DEFAULT_MODEL = os.environ.get("VLM_MODEL", "qwen3-vl-8b-local:latest")
+DEFAULT_ENDPOINT = os.environ.get("VLM_SERVICE_URL", "http://127.0.0.1:8000")
+DEFAULT_MODEL = os.environ.get("VLM_MODEL", "Qwen/Qwen3-VL-8B-Instruct")
 DEFAULT_PROMPT_PATH = Path(__file__).resolve().parents[1] / "prompts" / "vlm_knowledge_extraction.md"
 
 #: 单张图片的模型输出 token 上限（≤300，建议 100～200）
@@ -194,7 +194,7 @@ def sanitize_system_ui(text: str) -> str:
 
 
 class VLMService:
-    """无状态的远程 VLM 客户端（Ollama ``/api/chat``）。
+    """无状态的远程 VLM 客户端（vLLM OpenAI-compatible ``/v1/chat/completions``）。
 
     参数
     ----
@@ -257,14 +257,14 @@ class VLMService:
 
     # ------------------------------------------------------------------ 基础
     def list_models(self) -> list[str]:
-        url = f"{self.endpoint}/api/tags"
+        url = f"{self.endpoint}/v1/models"
         try:
             resp = self._session.get(url, timeout=min(self.timeout, 30))
             resp.raise_for_status()
             data = resp.json()
         except Exception as exc:  # noqa: BLE001
             raise VLMError(f"获取模型列表失败（{url}）：{exc}") from exc
-        return [item.get("name", "") for item in data.get("models", [])]
+        return [item.get("id", "") for item in data.get("data", [])]
 
     def ensure_model(self) -> None:
         """确认目标模型已在远程服务上就绪，避免批量任务跑到一半才发现问题。"""
@@ -279,18 +279,18 @@ class VLMService:
 
         名称相同但 digest 不同视为模型替换，调用方必须要求显式确认后才能重算。
         """
-        url = f"{self.endpoint}/api/tags"
+        url = f"{self.endpoint}/v1/models"
         try:
             resp = self._session.get(url, timeout=min(self.timeout, 30))
             resp.raise_for_status()
             data = resp.json()
         except Exception as exc:  # noqa: BLE001
             raise VLMError(f"获取模型身份失败（{url}）：{exc}") from exc
-        for item in data.get("models", []):
-            if item.get("name") == self.model or item.get("model") == self.model:
+        for item in data.get("data", []):
+            if item.get("id") == self.model or item.get("root") == self.model:
                 return {
-                    "name": item.get("name") or self.model,
-                    "model": item.get("model") or self.model,
+                    "name": item.get("id") or self.model,
+                    "model": item.get("id") or self.model,
                     "digest": item.get("digest") or "",
                     "size": item.get("size"),
                     "modified_at": item.get("modified_at") or "",
@@ -298,7 +298,7 @@ class VLMService:
                     "endpoint": self.endpoint,
                     "observed_from": url,
                 }
-        available = [item.get("name", "") for item in data.get("models", [])]
+        available = [item.get("id", "") for item in data.get("data", [])]
         raise VLMError(
             f"远程 VLM 服务上没有模型 {self.model!r}；可用模型：{', '.join(available) or '（无）'}"
         )
@@ -327,30 +327,38 @@ class VLMService:
         response_format: dict[str, Any] | None = None,
         attempt_observer: Any | None = None,
     ) -> VLMResult:
-        """调用 ``/api/chat``（非流式），返回清洗后的单段文本与统计信息。
+        """调用 ``/v1/chat/completions``（非流式），返回清洗后的单段文本与统计信息。
 
         ``attempt_observer`` 可选，用于逐次 HTTP 尝试审计。对象需提供
         ``start(body, attempt_no) -> call_id`` 与
         ``finish(call_id, status, payload=..., error=..., elapsed_ms=...)``。
         审计写入发生在模型调用前后，不持有数据库写事务。
         """
-        url = f"{self.endpoint}/api/chat"
+        url = f"{self.endpoint}/v1/chat/completions"
+        converted = []
+        for message in messages:
+            item = dict(message)
+            images = item.pop("images", [])
+            if images:
+                item["content"] = [{"type": "text", "text": item.get("content", "")}] + [
+                    {"type": "image_url", "image_url": {"url": f"data:image/jpeg;base64,{image}"}}
+                    for image in images
+                ]
+            converted.append(item)
         body = {
             "model": self.model,
-            "messages": list(messages),
+            "messages": converted,
             "stream": False,
-            "keep_alive": self.keep_alive,
-            "options": {
-                "temperature": self.temperature if temperature is None else temperature,
-                "top_p": self.top_p,
-                "repeat_penalty": self.repeat_penalty,
-                "num_predict": self.num_predict if num_predict is None else num_predict,
-                "num_ctx": self.num_ctx,
-            },
+            "temperature": self.temperature if temperature is None else temperature,
+            "top_p": self.top_p,
+            "repetition_penalty": self.repeat_penalty,
+            "max_tokens": self.num_predict if num_predict is None else num_predict,
         }
-
         if response_format is not None:
-            body["format"] = response_format
+            body["response_format"] = {"type": "json_schema", "json_schema": {
+                "name": "event_response", "strict": True, "schema": response_format,
+            }}
+            body["chat_template_kwargs"] = {"enable_thinking": False}
 
         last_error: Exception | None = None
         payload: dict[str, Any] | None = None
@@ -404,7 +412,7 @@ class VLMService:
                 if payload.get("error"):
                     status = "transport_error"
                     error = str(payload.get("error"))
-                elif not str((payload.get("message") or {}).get("content") or "").strip():
+                elif not str((((payload.get("choices") or [{}])[0].get("message") or {}).get("content") or "")).strip():
                     status = "invalid"
                     error = "VLM 返回内容为空"
                 attempt_observer.finish(
@@ -422,7 +430,8 @@ class VLMService:
             raise VLMError(f"VLM 调用失败：{last_error}")
         if payload.get("error"):
             raise VLMError(f"VLM 服务返回错误：{payload['error']}")
-        message = payload.get("message") or {}
+        choices = payload.get("choices") or []
+        message = (choices[0].get("message") if choices else {}) or {}
         content = message.get("content") or ""
         if not str(content).strip():
             raise VLMError("VLM 返回内容为空")
@@ -431,9 +440,9 @@ class VLMService:
             text=str(content) if response_format is not None else _post_process(str(content)),
             model=payload.get("model") or self.model,
             elapsed_s=round(elapsed, 2),
-            prompt_tokens=payload.get("prompt_eval_count"),
-            output_tokens=payload.get("eval_count"),
-            done_reason=payload.get("done_reason") or "",
+            prompt_tokens=((payload.get("usage") or {}).get("prompt_tokens")),
+            output_tokens=((payload.get("usage") or {}).get("completion_tokens")),
+            done_reason=((choices[0].get("finish_reason") if choices else "") or ""),
             raw=payload,
         )
 

@@ -94,12 +94,17 @@ class RetrievalStore:
     def delete_conversation(self, conversation_id: str) -> dict[str, Any]:
         conn = connect(self.db_path)
         try:
+            conn.execute("BEGIN IMMEDIATE")
             exists = conn.execute(
                 "SELECT 1 FROM conversations WHERE conversation_id=?", (conversation_id,)
             ).fetchone()
             if not exists:
                 raise StoreError("会话不存在", code="not_found")
-            conn.execute("BEGIN IMMEDIATE")
+            if conn.execute(
+                "SELECT 1 FROM query_requests WHERE conversation_id=? AND status='running'",
+                (conversation_id,),
+            ).fetchone():
+                raise StoreError("该会话仍在生成回答，请先取消或等待结束", code="conversation_busy")
             requests = conn.execute(
                 "SELECT COUNT(*) FROM query_requests WHERE conversation_id=?", (conversation_id,)
             ).fetchone()[0]
@@ -157,7 +162,7 @@ class RetrievalStore:
             for message in messages:
                 if message.get("request_id"):
                     request = conn.execute(
-                        "SELECT query_snapshot_id FROM query_requests WHERE request_id=?",
+                        "SELECT query_snapshot_id,question FROM query_requests WHERE request_id=?",
                         (message["request_id"],),
                     ).fetchone()
                     if request and request["query_snapshot_id"]:
@@ -170,6 +175,24 @@ class RetrievalStore:
                             message["cards"] = cards[: self.config.page_size]
                             message["query_snapshot_id"] = request["query_snapshot_id"]
                             message["total_hits"] = snap["total_hits"]
+                    if message["role"] == "assistant" and request:
+                        message["query_question"] = request["question"]
+                        cards_event = conn.execute(
+                            "SELECT payload_json FROM request_events WHERE request_id=? AND type='cards' "
+                            "ORDER BY seq DESC LIMIT 1", (message["request_id"],),
+                        ).fetchone()
+                        if cards_event:
+                            message["applied_context"] = json.loads(cards_event["payload_json"]).get("applied_context")
+                        answer_event = conn.execute(
+                            "SELECT payload_json FROM request_events WHERE request_id=? AND type='citations' "
+                            "ORDER BY seq DESC LIMIT 1", (message["request_id"],),
+                        ).fetchone()
+                        if answer_event:
+                            payload = json.loads(answer_event["payload_json"])
+                            for key in ("reasoning_notes", "images", "elapsed_ms", "mode", "model",
+                                        "model_digest", "prompt_version", "prompt_sha256"):
+                                if key in payload:
+                                    message[key] = payload[key]
             return messages
         finally:
             conn.close()
@@ -378,6 +401,17 @@ class RetrievalStore:
                     canonical_json(claims), canonical_json(citations), verification_status,
                     answer_version, now,
                 ),
+            )
+            refs = [(request_id,
+                     "lupe_routine" if item.get("lupe_dimension") == "routine" else "lupe_preference",
+                     item["lupe_key"], item.get("display_summary") or item["lupe_key"], item.get("lupe_version"),
+                     request_id)
+                    for item in citations if item.get("type") == "lupe" and item.get("lupe_key")]
+            conn.executemany(
+                "INSERT OR IGNORE INTO layered_query_refs "
+                "SELECT ?,s.device_id,s.run_id,?,?,?,? FROM query_requests q "
+                "JOIN source_snapshots s ON s.snapshot_id=q.source_snapshot_id WHERE q.request_id=?",
+                refs,
             )
             conn.execute(
                 "UPDATE query_requests SET assistant_message_id=?, status=?, stage='done', "
@@ -690,6 +724,38 @@ class RetrievalStore:
             conn.close()
 
     # ------------------------------------------------------------------ 反馈
+    def layered_query_refs(self, request_id: str) -> list[dict]:
+        conn = connect(self.db_path, readonly=True)
+        try:
+            return [dict(row) for row in conn.execute(
+                "SELECT * FROM layered_query_refs WHERE request_id=? ORDER BY kind,ref_key", (request_id,),
+            )]
+        finally:
+            conn.close()
+
+    def layered_feedback(self, device_id: str, run_id: str) -> dict:
+        conn = connect(self.db_path, readonly=True)
+        try:
+            rows = conn.execute("""
+                WITH votes AS (
+                    SELECT r.kind,r.ref_key, f.kind AS vote,
+                           ROW_NUMBER() OVER (PARTITION BY r.request_id,r.kind,r.ref_key
+                                              ORDER BY f.rowid DESC) AS seq
+                    FROM layered_query_refs r JOIN query_requests q USING(request_id)
+                    JOIN feedback f USING(request_id)
+                    WHERE r.device_id=? AND r.run_id=? AND f.target_type='answer'
+                      AND f.kind IN ('thumbs_up','thumbs_down','preference_inaccurate')
+                      AND f.created_at>=strftime('%Y-%m-%dT%H:%M:%S','now','-30 days')
+                      AND (f.message_id IS NULL OR f.message_id=q.assistant_message_id)
+                      AND (f.conversation_id IS NULL OR f.conversation_id=q.conversation_id)
+                )
+                SELECT kind,ref_key,SUM(vote='thumbs_up') positive,SUM(vote<>'thumbs_up') negative
+                FROM votes WHERE seq=1 GROUP BY kind,ref_key
+            """, (device_id, run_id)).fetchall()
+            return {(row["kind"], row["ref_key"]): dict(row) for row in rows}
+        finally:
+            conn.close()
+
     def add_feedback(
         self,
         *,

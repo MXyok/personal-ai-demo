@@ -558,6 +558,7 @@ def _intent_steps(members: list[Observation], final_stage: str) -> list[IntentSt
             if (item.intent or {}).get("visible_quote")
         ]
         picked.extend(view_with_quote[:1])
+        picked.extend(item for item in others if (item.intent or {}).get("entry"))
         seen_text: set[str] = set()
         for item in sorted(picked, key=lambda item: item.observed_ts):
             text = (item.result or item.object_label or "").strip()

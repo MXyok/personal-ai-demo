@@ -1,13 +1,21 @@
 import { http } from '@kit.NetworkKit';
-import { ProfileDetail, ProfileOverview } from '../model/ProfileModels';
+import {
+  ProactiveSuggestion,
+  ProfileDetail,
+  ProfileOverview,
+  SuggestionFeedbackBody,
+  SuggestionFeedbackResponse,
+  SuggestionsResponse
+} from '../model/ProfileModels';
 import { API_BASE } from '../config/AppConfig';
 
 export class ProfileApi {
-  private static async getJson(path: string): Promise<string> {
+  private static async requestJson(path: string, body?: SuggestionFeedbackBody): Promise<string> {
     const request = http.createHttp();
     try {
       const response = await request.request(`${API_BASE}${path}`, {
-        method: http.RequestMethod.GET,
+        method: body ? http.RequestMethod.POST : http.RequestMethod.GET,
+        extraData: body ? JSON.stringify(body) : undefined,
         header: {
           'Content-Type': 'application/json',
           'Accept': 'application/json'
@@ -30,13 +38,25 @@ export class ProfileApi {
 
   static async overview(preset: string): Promise<ProfileOverview> {
     const query: string = `?preset=${encodeURIComponent(preset)}&auto=0`;
-    const body: string = await ProfileApi.getJson(`/api/profile/overview${query}`);
+    const body: string = await ProfileApi.requestJson(`/api/profile/overview${query}`);
     return JSON.parse(body) as ProfileOverview;
   }
 
   static async detail(versionId: string): Promise<ProfileDetail> {
-    const body: string = await ProfileApi.getJson(`/api/profile/assertions/${encodeURIComponent(versionId)}`);
+    const body: string = await ProfileApi.requestJson(`/api/profile/assertions/${encodeURIComponent(versionId)}`);
     return JSON.parse(body) as ProfileDetail;
+  }
+
+  static async suggestions(): Promise<ProactiveSuggestion[]> {
+    const body: string = await ProfileApi.requestJson('/api/mobile/proactive/suggestions?limit=1');
+    return (JSON.parse(body) as SuggestionsResponse).suggestions;
+  }
+
+  static async suggestionFeedback(id: string, action: string, reason: string): Promise<ProactiveSuggestion> {
+    const feedback: SuggestionFeedbackBody = { action: action, reason: reason };
+    const path: string = `/api/mobile/proactive/suggestions/${encodeURIComponent(id)}/feedback`;
+    const body: string = await ProfileApi.requestJson(path, feedback);
+    return (JSON.parse(body) as SuggestionFeedbackResponse).suggestion;
   }
 
   static assetUrl(path: string | undefined): string {

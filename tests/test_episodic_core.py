@@ -192,6 +192,29 @@ class RetrievalTest(unittest.TestCase):
         self.conn.close()
         self._tmp.cleanup()
 
+    def test_sufficiency_respects_threshold_and_requires_hits(self) -> None:
+        for query, score, expected in [("EmboMiX", 0.60, False),
+                                        ("EmboMiX", 0.75, True),
+                                        ("zzzznomatch991", 1.0, False)]:
+            with self.subTest(query=query, score=score):
+                llm = FakeLLM({"analysis_round1": {
+                    "evidence_summary": "", "discovered_entities": [],
+                    "information_gaps": [], "next_queries": [],
+                    "sufficiency": {"sufficient": True, "score": score}}})
+                retriever = IterativeRetriever(self.config, self.repo, self.index, llm)
+                plan = Plan("topic_based", [QuerySpec(query, ["keyword"])])
+                result = retriever.run(query, plan=plan, max_rounds=1)
+                self.assertEqual(result.sufficient, expected)
+
+    def test_without_llm_stops_without_claiming_sufficient(self) -> None:
+        retriever = IterativeRetriever(self.config, self.repo, self.index, None)
+        plan = Plan("topic_based", [QuerySpec("EmboMiX", ["keyword"])])
+        result = retriever.run("EmboMiX", plan=plan, max_rounds=3)
+        self.assertTrue(result.hits)
+        self.assertFalse(result.sufficient)
+        self.assertEqual(result.stop_reason, "llm_stop")
+        self.assertTrue(result.gaps)
+
     def test_planner_and_two_rounds(self) -> None:
         llm = FakeLLM({
             "plan": {"query_type": "topic_based", "queries": [

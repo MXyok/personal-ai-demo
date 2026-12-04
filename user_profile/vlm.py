@@ -190,18 +190,24 @@ class ProfileVLM:
                 ) or "无可用截图",
             )
         )
-        try:
-            text = self._chat(prompt, images, kind="profile_verify", num_predict=300)
-        except SchedulerError:
-            return {"verdict": "error", "reason": "调度/模型调用失败", "images": len(images)}
-        except Exception as exc:  # noqa: BLE001
-            return {"verdict": "error", "reason": str(exc)[:160], "images": len(images)}
-        data = _load_json(text)
-        if not isinstance(data, dict):
-            return {"verdict": "unclear", "reason": "核验输出无法解析", "images": len(images)}
-        verdict = str(data.get("verdict") or "").strip().lower()
-        if verdict not in {"supports", "contradicts", "unclear"}:
-            verdict = "unclear"
+        text = ""
+        for attempt in range(2):
+            try:
+                text = self._chat(prompt, images, kind="profile_verify", num_predict=600)
+            except Exception as exc:  # noqa: BLE001
+                if attempt == 0:
+                    continue
+                return {"verdict": "error", "reason": str(exc)[:160], "images": len(images)}
+            data = _load_json(text)
+            if (isinstance(data, dict)
+                    and data.get("verdict") in {"supports", "contradicts", "unclear"}
+                    and all(isinstance(data.get(k), str) and data[k].strip()
+                            for k in ("reason", "key_observation"))):
+                break
+        else:
+            return {"verdict": "error", "reason": "核验输出格式无效（已重试）",
+                    "raw_response": text[:4000], "images": len(images)}
+        verdict = data["verdict"]
         return {
             "verdict": verdict,
             "reason": str(data.get("reason") or "")[:200],
@@ -228,10 +234,37 @@ class ProfileVLM:
         }
         if images:
             payload["messages"][0]["images"] = images
+        schema = {
+            "type": "object", "additionalProperties": False,
+            "properties": {
+                "verdict": {"type": "string", "enum": ["supports", "contradicts", "unclear"]},
+                "reason": {"type": "string"}, "key_observation": {"type": "string"},
+            }, "required": ["verdict", "reason", "key_observation"],
+        }
+        api_style = (self.config.raw.get("vlm") or {}).get("api_style", "ollama")
+        if api_style == "openai":
+            payload.pop("options")
+            payload.pop("keep_alive")
+            payload["temperature"] = self.config.vlm_temperature
+            payload["max_tokens"] = num_predict or self.config.vlm_num_predict
+            if images:
+                payload["messages"][0] = {"role": "user", "content": [
+                    {"type": "text", "text": prompt},
+                    *[{"type": "image_url", "image_url": {"url": "data:image/jpeg;base64," + img}}
+                      for img in images],
+                ]}
+            if kind == "profile_verify":
+                payload["response_format"] = {"type": "json_schema", "json_schema": {
+                    "name": "profile_verification", "strict": True, "schema": schema,
+                }}
+        elif kind == "profile_verify":
+            payload["format"] = schema
         final = self.scheduler.chat(
             payload, priority="profile", kind=kind, request_id=None,
         )
-        return str((final.get("message") or {}).get("content") or "")
+        choices = final.get("choices") or []
+        message = (choices[0].get("message") or {}) if choices else (final.get("message") or {})
+        return str(message.get("content") or "")
 
 
 def _read(path: Path) -> str:

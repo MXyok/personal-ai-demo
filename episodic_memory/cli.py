@@ -87,6 +87,7 @@ def build_parser() -> argparse.ArgumentParser:
     web = sub.add_parser("web", help="启动网页端（提问、事件时间线、证据截图）")
     web.add_argument("--host", default=None, help="监听地址（默认取配置 web.host）")
     web.add_argument("--port", type=int, default=None, help="端口（默认取配置 web.port）")
+    web.add_argument("--sync-formal", action="store_true", help="启动时按需同步正式事件投影")
     web.add_argument("--no-warmup", action="store_true", help="启动时不预热向量模型")
 
     watch = sub.add_parser("watch", help="持续轮询新截图并增量接入/索引（Ctrl-C 退出）")
@@ -120,6 +121,9 @@ def build_parser() -> argparse.ArgumentParser:
     search.add_argument("query", help="检索词")
     search.add_argument("--top-k", type=int, default=10)
 
+    from memory_core.cli import add_parser
+
+    add_parser(sub)
     return parser
 
 
@@ -155,6 +159,10 @@ def _print_result(result: AskResult) -> None:
 
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
+    if args.command == "layered":
+        from memory_core.cli import run
+
+        return run(args)
     config = EpisodicConfig.load(args.config)
     log_path = setup_logging(config, verbose=args.verbose)
     print(f"配置：{config.settings.source or '默认'}")
@@ -162,6 +170,15 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "web":
         from episodic_memory.web import serve
 
+        if args.sync_formal:
+            from memory_core.episodic_sync import sync_confirmed
+            from memory_core.service import LayeredMemory
+
+            memory = LayeredMemory(args.config)
+            try:
+                sync_confirmed(memory.source.load_current(), memory.source, config)
+            finally:
+                memory.close()
         serve(config, args.host, args.port, warmup=not args.no_warmup)
         return 0
 
@@ -235,7 +252,8 @@ def main(argv: list[str] | None = None) -> int:
             return 0
 
         if args.command == "watch":
-            import time as _time
+            layered = orchestrator.layered
+            formal = layered.microbatch if layered is not None else None
 
             print(f"开始轮询 {config.screenshots_root}（每 {args.interval}s）…")
             try:
@@ -245,7 +263,19 @@ def main(argv: list[str] | None = None) -> int:
                     if stats["inserted"]:
                         sync = orchestrator.index.sync(include_vectors=False)
                         print(f"新增 {stats['inserted']}，索引补齐 {sync}")
-                    _time.sleep(max(2.0, args.interval))
+                    if formal is not None:
+                        try:
+                            processed = formal.step()
+                            if processed:
+                                print(f"正式事件处理 {processed} 帧")
+                        except Exception as exc:
+                            logging.warning("正式事件微批失败 (%s)", type(exc).__name__)
+                    if layered is not None:
+                        try:
+                            layered.refresh()
+                        except Exception as exc:
+                            logging.warning("分层记忆刷新失败 (%s)", type(exc).__name__)
+                    time.sleep(max(2.0, args.interval))
             except KeyboardInterrupt:
                 print("已停止轮询")
             return 0

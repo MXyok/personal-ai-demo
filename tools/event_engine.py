@@ -28,6 +28,7 @@ from tools.event_context import (
 from tools.event_ingest import IngestResult, PreparedBatch
 from tools.event_judge import (
     EventJudge,
+    EntryContinuityConflict,
     ImageRef,
     ModelCallError,
     ModelResponseError,
@@ -838,7 +839,23 @@ class EventEngine:
                 context=context, verify=verify,
             )
         except (ModelCallError, ModelResponseError) as exc:
-            return self._pause_for_model(run, lease, int(current["seq"]), stage, exc)
+            if (isinstance(exc, ModelResponseError)
+                    and exc.validation_code == EntryContinuityConflict.code
+                    and context.get("entry_correspondence")):
+                # 不采纳未通过校验的模型事实；保存图片与调用审计，交后续帧回填。
+                reason = f"入口连续性冲突，模型修复耗尽，自动待定：{exc}"
+                answer = {
+                    "action": "defer", "basis": "入口匹配提示与新事件判断冲突，保留证据待后续帧确认",
+                    "uncertainty_reason": reason, "fact_changes": [],
+                    "previous_app": "", "previous_page": "unknown", "previous_object": "",
+                    "current_app": "", "current_page": "unknown", "current_object": "",
+                    "content_subject": "", "owner_action": "",
+                    "new_event_start_frame_id": "", "continues_from": "", "ocr_query": "",
+                }
+                result = {"answer": answer, "call_ids": exc.call_ids,
+                          "raw_responses": exc.raw_responses, "automatic_defer": True}
+            else:
+                return self._pause_for_model(run, lease, int(current["seq"]), stage, exc)
         answer = result["answer"]
         self._hook("after_model", run=run, seq=int(current["seq"]), stage=stage, result=result)
         return self._commit_answer(
@@ -1227,7 +1244,7 @@ class EventEngine:
                 basis,
             )
             if not semantic_change:
-                raise ValueError(
+                raise EntryContinuityConflict(
                     "entry_correspondence 显示当前作者/标题可在上一帧列表中找到对应；"
                     "点击进入或页面变成详情不是新事件证据。请判 same；若仍需确认请用 defer，"
                     "只有内容主体或事项确实改变才用 new 并在 basis 说明。"
@@ -1287,7 +1304,7 @@ class EventEngine:
             if change["op"] == "correct" and not str(change.get("target_fact_id") or ""):
                 raise ValueError("correct 必须引用已有 target_fact_id")
             if change["op"] == "add" and str(change.get("target_fact_id") or ""):
-                raise ValueError("add 的 target_fact_id 必须为空")
+                change["target_fact_id"] = ""
         if action == "defer":
             return
         self._prepare_answer(

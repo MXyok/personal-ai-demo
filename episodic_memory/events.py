@@ -1,4 +1,4 @@
-"""事件动态重建：连续性分割、边界复核、摘要、层次关系、长期记忆。"""
+"""事件动态重建：连续性分割、边界复核、摘要、事件关系、长期记忆。"""
 
 from __future__ import annotations
 
@@ -46,25 +46,6 @@ BOUNDARY_SCHEMA: dict[str, Any] = {
         },
     },
 }
-
-GROUP_SCHEMA: dict[str, Any] = {
-    "type": "object",
-    "required": ["groups"],
-    "properties": {
-        "groups": {
-            "type": "array",
-            "items": {
-                "type": "object",
-                "required": ["title", "summary", "event_ids"],
-                "properties": {"title": {"type": "string"},
-                               "summary": {"type": "string"},
-                               "event_ids": {"type": "array",
-                                             "items": {"type": "string"}}},
-            },
-        },
-    },
-}
-
 
 @dataclass
 class Segment:
@@ -224,7 +205,7 @@ class EventSegmenter:
 
 
 class EventBuilder:
-    """把分割结果变成可追溯事件，并维护事件级索引与层次关系。"""
+    """把分割结果变成可追溯事件，并维护事件级索引与关系。"""
 
     def __init__(self, config: EpisodicConfig, repo: Repository, index: IndexManager,
                  llm: LLMClient | None, embedding: EmbeddingClient | None = None) -> None:
@@ -234,7 +215,6 @@ class EventBuilder:
         self.llm = llm
         self.embedding = embedding
         self._summary_prompt = None
-        self._group_prompt = None
 
     # ------------------------------------------------------------------ 构建
     def build(self, *, query_id: str, question: str,
@@ -247,7 +227,6 @@ class EventBuilder:
             event = self._make_event(query_id, question, segment, understandings)
             events.append(event)
         self._relate(events)
-        self._group(events, query_id)
         self._promote(events)
         for event in events:
             self._index_event(event)
@@ -392,64 +371,6 @@ class EventBuilder:
                                                "similarity": round(sim, 3)})
                     left.setdefault("relations", []).append(
                         {"to": right["event_id"], "relation": relation})
-
-    def _group(self, events: Sequence[dict[str, Any]], query_id: str) -> None:
-        max_events = int(self.config.get("events.max_events_for_grouping") or 12)
-        if self.llm is None or len(events) < 2 or len(events) > max_events:
-            return
-        if self._group_prompt is None:
-            self._group_prompt = load_prompt(self.config.prompts_dir, "event_group.md")
-        lines = [f"- {event['event_id']} · {event['title']} · {truncate(event['summary'], 120)}"
-                 for event in events]
-        prompt = self._group_prompt.replace("{{EVENTS}}", "\n".join(lines))
-        system = ("你是事件层次组织器。把属于同一高层目标的事件归组；"
-                  "没有把握时不要强行分组。只输出 JSON。")
-        try:
-            raw, _meta = self.llm.complete_json(system, prompt, schema=GROUP_SCHEMA,
-                                                stage="event_group")
-        except SchemaError as exc:
-            LOGGER.warning("事件分组失败：%s", exc)
-            return
-        by_id = {event["event_id"]: event for event in events}
-        for group in raw.get("groups") or []:
-            members = [by_id[item] for item in group.get("event_ids") or [] if item in by_id]
-            if len(members) < 2:
-                continue
-            parent = {
-                "event_id": new_id("e"), "kind": "query", "query_id": query_id,
-                "title": truncate(group.get("title") or "阶段活动", 60),
-                "summary": str(group.get("summary") or "")[:800],
-                "start_time": min((item["start_time"] for item in members)),
-                "end_time": max((item["end_time"] for item in members)),
-                "start_epoch": min(item["start_epoch"] for item in members),
-                "end_epoch": max(item["end_epoch"] for item in members),
-                "confidence": 0.7, "status": "active", "model": self.llm.model,
-                "meta": {"group": True, "children": [item["event_id"] for item in members]},
-            }
-            screenshots = []
-            position = 0
-            for member in members:
-                for shot in member["screenshots"]:
-                    screenshots.append((shot, "child_evidence", position))
-                    position += 1
-            entities = []
-            seen = set()
-            for member in members:
-                for entity in member["entities"]:
-                    if entity["norm"] not in seen:
-                        seen.add(entity["norm"])
-                        entities.append(entity)
-            self.repo.insert_event(parent, screenshots, entities=entities,
-                                   activities=[], apps=[])
-            for member in members:
-                self.repo.conn.execute(
-                    "UPDATE events SET parent_event_id=? WHERE event_id=?",
-                    (parent["event_id"], member["event_id"]))
-                self.repo.add_relation(parent["event_id"], member["event_id"], "CONTAINS",
-                                       0.8, {"group": True})
-            self.repo.conn.commit()
-            events.append({**parent, "entities": entities, "activities": [],
-                           "apps": [], "screenshots": [item[0] for item in screenshots]})
 
     # ------------------------------------------------------------------ 长期记忆
     def _promote(self, events: Sequence[dict[str, Any]]) -> None:

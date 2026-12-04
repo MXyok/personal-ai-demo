@@ -14,7 +14,7 @@ from PIL import Image
 
 from src.config import Settings
 from src.pipeline import Pipeline
-from tests._fake import FakeServer, ocr_payload, vlm_payload
+from tests._fake import FakeServer, ocr_payload, openai_vlm_payload
 
 PARAGRAPH = (
     "这是一张测试截图，画面展示了聊天列表与一篇公众号文章。"
@@ -109,7 +109,7 @@ class ParallelPipelineTest(unittest.TestCase):
         vlm_probe = _Probe(0.2)
         routes = {
             ("POST", "/ocr"): ocr_probe.handle(ocr_payload("测试文字")),
-            ("POST", "/api/chat"): vlm_probe.handle(vlm_payload(PARAGRAPH)),
+            ("POST", "/v1/chat/completions"): vlm_probe.handle(openai_vlm_payload(PARAGRAPH)),
         }
         with FakeServer(routes) as server:
             settings = self._settings(server.base_url, jobs=3)
@@ -130,7 +130,7 @@ class ParallelPipelineTest(unittest.TestCase):
             self.assertEqual(vlm_report.ok, 6, vlm_report.problems)
             self.assertEqual(vlm_report.failed, 0)
             self.assertGreaterEqual(vlm_probe.peak, 2, "VLM 请求没有并发执行")
-            self.assertEqual(len(server.calls_to("/api/chat")), 6)
+            self.assertEqual(len(server.calls_to("/v1/chat/completions")), 6)
             for name in self.names:
                 result = self.root / "vlm_result" / name.replace(".jpg", ".md")
                 self.assertTrue(result.is_file())

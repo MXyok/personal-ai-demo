@@ -21,8 +21,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--log-level", default="info")
     args = parser.parse_args(argv)
     config_path = Path(args.config).resolve()
-    os.environ["RETRIEVAL_CONFIG"] = str(config_path)
-    # 读取配置只用于决定监听地址；应用本身由 uvicorn 以 import string 加载。
+
+    # 保留启动时的监听地址，切换数据源时重新创建应用。
     from retrieval.config import RetrievalConfig
 
     config = RetrievalConfig.load(config_path)
@@ -34,7 +34,31 @@ def main(argv: list[str] | None = None) -> int:
     )
     import uvicorn
 
-    uvicorn.run("web_app.app:app", host=host, port=port, log_level=args.log_level, workers=1)
+    from web_app.source_controls import SourceControls
+
+    app_module = None
+    while True:
+        controls = SourceControls(config_path)
+        effective = controls.effective_config()
+        os.environ["RETRIEVAL_CONFIG"] = str(effective)
+        if app_module is None:
+            from web_app import app as app_module
+
+            application = app_module.app
+        else:
+            application = app_module.create_app(effective)
+        application.state.main_port = port
+        server = uvicorn.Server(uvicorn.Config(
+            application, host=host, port=port, log_level=args.log_level, timeout_graceful_shutdown=10,
+        ))
+
+        def request_restart() -> None:
+            server.should_exit = True
+
+        controls.register(application, request_restart)
+        server.run()
+        if not controls.restart_pending or server.force_exit:
+            break
     return 0
 
 

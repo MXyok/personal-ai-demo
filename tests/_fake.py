@@ -113,3 +113,10 @@ def vlm_payload(content: str, *, done_reason: str = "stop", eval_count: int = 15
         "eval_count": eval_count,
         "eval_duration": 18_000_000_000,
     }
+
+
+def openai_vlm_payload(content: str, *, done_reason: str = "stop", eval_count: int = 150) -> dict:
+    return {
+        "choices": [{"message": {"role": "assistant", "content": content}, "finish_reason": done_reason}],
+        "usage": {"prompt_tokens": 42, "completion_tokens": eval_count},
+    }

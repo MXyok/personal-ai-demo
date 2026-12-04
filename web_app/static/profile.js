@@ -98,12 +98,34 @@ function scopeQuery() {
 }
 
 /* ------------------------------------------------------------------ 视图切换 */
+const VIEW_TITLES = {
+  now: '此刻与实时监控',
+  profile: '偏好画像',
+  timeline: '行为时间线',
+};
+let savedChatTitle = '';
+
 function switchView(view, load = true) {
+  const prevView = P.view;
+  const titleEl = $('#conversation-title');
+  if (titleEl) {
+    if (prevView === 'chat' && view !== 'chat') {
+      savedChatTitle = titleEl.textContent || '新的对话';
+    }
+    if (view === 'chat') {
+      if (savedChatTitle) titleEl.textContent = savedChatTitle;
+    } else if (VIEW_TITLES[view]) {
+      titleEl.textContent = VIEW_TITLES[view];
+    }
+  }
   P.view = view;
   $$('.view-tab').forEach((tab) => tab.classList.toggle('active', tab.dataset.view === view));
   $$('.view-panel').forEach((panel) => panel.classList.toggle('active', panel.id === `${view}-view`));
+  window.dispatchEvent(new CustomEvent('workbench:view', { detail: { view, load } }));
   if (!load) return;
-  if (view === 'profile') loadProfile(false);
+  if (view === 'profile' && $('#profile-legacy-panel') && !$('#profile-legacy-panel').hidden) {
+    loadProfile(false);
+  }
   if (view === 'intent') loadIntent(false);
 }
 
@@ -129,39 +151,47 @@ function bindScope() {
     $('#profile-custom-range').classList.remove('show');
     refreshActive();
   };
-  $('#profile-presets').addEventListener('click', onPreset);
-  $('#intent-presets').addEventListener('click', onPreset);
-  $('#profile-custom-chip').addEventListener('click', (event) => {
-    event.stopPropagation();
-    $('#profile-custom-range').classList.add('show');
-  });
-  $('#profile-range-cancel').addEventListener('click', () => {
-    $('#profile-custom-range').classList.remove('show');
-  });
-  $('#profile-range-apply').addEventListener('click', () => {
-    const start = $('#profile-range-start').value;
-    const end = $('#profile-range-end').value;
-    if (!start && !end) { toast('请至少填写开始或结束时间'); return; }
-    P.scope = {
-      preset: 'custom',
-      start: start ? new Date(start).toISOString() : null,
-      end: end ? new Date(end).toISOString() : null,
-      devices: P.scope.devices,
-    };
-    syncChips();
-    $('#profile-custom-range').classList.remove('show');
-    refreshActive();
-  });
-  $('#profile-device').addEventListener('change', (event) => {
-    const value = event.target.value;
-    P.scope.devices = value === '__all__' ? [] : (value ? [value] : []);
-    P.scope.devicesAll = value === '__all__';
-    refreshActive();
-  });
-  $('#profile-analyze').addEventListener('click', () => triggerAnalyze());
-  $('#profile-refresh').addEventListener('click', () => refreshActive());
-  $('#intent-refresh').addEventListener('click', () => loadIntent(false));
-  $('#memory-submit').addEventListener('click', submitMemory);
+  if ($('#profile-presets')) $('#profile-presets').addEventListener('click', onPreset);
+  if ($('#intent-presets')) $('#intent-presets').addEventListener('click', onPreset);
+  if ($('#profile-custom-chip')) {
+    $('#profile-custom-chip').addEventListener('click', (event) => {
+      event.stopPropagation();
+      $('#profile-custom-range').classList.add('show');
+    });
+  }
+  if ($('#profile-range-cancel')) {
+    $('#profile-range-cancel').addEventListener('click', () => {
+      $('#profile-custom-range').classList.remove('show');
+    });
+  }
+  if ($('#profile-range-apply')) {
+    $('#profile-range-apply').addEventListener('click', () => {
+      const start = $('#profile-range-start').value;
+      const end = $('#profile-range-end').value;
+      if (!start && !end) { toast('请至少填写开始或结束时间'); return; }
+      P.scope = {
+        preset: 'custom',
+        start: start ? new Date(start).toISOString() : null,
+        end: end ? new Date(end).toISOString() : null,
+        devices: P.scope.devices,
+      };
+      syncChips();
+      $('#profile-custom-range').classList.remove('show');
+      refreshActive();
+    });
+  }
+  if ($('#profile-device')) {
+    $('#profile-device').addEventListener('change', (event) => {
+      const value = event.target.value;
+      P.scope.devices = value === '__all__' ? [] : (value ? [value] : []);
+      P.scope.devicesAll = value === '__all__';
+      refreshActive();
+    });
+  }
+  if ($('#profile-analyze')) $('#profile-analyze').addEventListener('click', () => triggerAnalyze());
+  if ($('#profile-refresh')) $('#profile-refresh').addEventListener('click', () => refreshActive());
+  if ($('#intent-refresh')) $('#intent-refresh').addEventListener('click', () => loadIntent(false));
+  if ($('#memory-submit')) $('#memory-submit').addEventListener('click', submitMemory);
 }
 
 function syncChips() {
@@ -852,6 +882,7 @@ async function submitMemory() {
     });
     $('#memory-modal').classList.remove('show');
     toast('已保存为独立用户记忆');
+    window.dispatchEvent(new CustomEvent('workbench:memory-updated'));
     loadProfile(false);
   } catch (error) { toast(`保存失败：${error.message}`); }
 }
@@ -859,6 +890,7 @@ async function submitMemory() {
 /* ------------------------------------------------------------------ 入口 */
 async function openCitation(citation) {
   switchView('profile', false);
+  window.dispatchEvent(new CustomEvent('workbench:profile-subtab', { detail: { subtab: 'legacy' } }));
   await loadProfile(false);
   if (citation.type === 'profile_memory') {
     const memoryId = String(citation.memory_id || citation.id || '');

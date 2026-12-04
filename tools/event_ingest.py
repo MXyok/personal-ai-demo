@@ -21,6 +21,7 @@ from PIL import Image
 from src.config import Settings
 from src.ocr_engine import OCREngine
 from src.scanner import scan_images
+from memory_core.device_state import normalize_device_state
 from src.utils import SUPPORTED_IMAGE_SUFFIXES, ensure_dir, parse_capture_time, sha256_file
 from tools.event_store import (
     EventStore,
@@ -75,7 +76,9 @@ class PreparedFrame:
     input_metadata: dict[str, Any] = field(default_factory=dict)
 
     def run_frame_metadata(self) -> dict[str, Any]:
+        state = self.input_metadata.get("device_state") or {}
         return {
+            **({"device_state": state} if state else {}),
             "capture_time_original": self.capture_original,
             "capture_time_source": self.capture_source,
             "timezone": self.input_metadata.get("timezone", ""),
@@ -94,7 +97,9 @@ class PreparedFrame:
     def compute_hash(self) -> str:
         ocr_hash = hash_text(self.ocr_text)
         desc_hash = hash_text(self.description_text)
+        state = self.input_metadata.get("device_state") or {}
         return hash_json({
+            **({"device_state": state} if state else {}),
             "sha256": self.sha256,
             "capture_utc": self.capture_utc,
             "source_key": self.source_key,
@@ -353,7 +358,8 @@ def load_manifest(
             width=width,
             height=height,
             missing_fields=missing,
-            input_metadata={"timezone": tz_name},
+            input_metadata={"timezone": tz_name,
+                            "device_state": normalize_device_state(raw.get("device_state"))},
             frame_id=str(raw.get("frame_id") or "").strip(),
         )
         prepared.order_key = order_key(capture_utc, source_key, image_path.name)

@@ -15,6 +15,10 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 from typing import Any
 
+from proactive.context_assembler import (
+    _active_intent, answer_guidance, context_applies, lupe_context, rerank_candidates,
+    apply_intent_thread, resolve_recent_reference, select_intent_thread, source_matches,
+)
 from retrieval.answer import AnswerBuilder
 from retrieval.config import RetrievalConfig
 from retrieval.db import utc_now
@@ -41,6 +45,7 @@ class QueryProcessor:
         answer: AnswerBuilder,
         *,
         profile: Any = None,
+        layered: Any = None,
         max_workers: int = 4,
     ) -> None:
         self.config = config
@@ -49,6 +54,7 @@ class QueryProcessor:
         self.engine = engine
         self.answer = answer
         self.profile = profile
+        self.layered = layered
         self.source = index.source
         self._pool = ThreadPoolExecutor(max_workers=max_workers, thread_name_prefix="retrieval-request")
         self._model_lock = threading.Lock()
@@ -69,6 +75,8 @@ class QueryProcessor:
         try:
             self.process(request_id, clarification=clarification)
         except Exception as exc:  # noqa: BLE001
+            if self.store.get_request(request_id) is None:
+                return
             LOGGER.exception("请求处理失败 %s", request_id)
             try:
                 self._emit(request_id, "error", {
@@ -133,6 +141,41 @@ class QueryProcessor:
             plan.reference_event_version_id = clarification.get("event_version_id")
             plan.needs_clarification = False
             plan.clarification = None
+        base_plan = plan
+        layered_context: dict[str, Any] = {}
+        explicit_filters = request.get("explicit_filters") or {}
+        memory_opt_out = explicit_filters.get("use_layered_context") is False
+        applied_context: dict[str, Any] = {
+            "available": self.layered is not None, "enabled": not memory_opt_out,
+            "used": False, "reference": None, "reranked": False,
+        }
+        if (self.layered is not None and not memory_opt_out
+                and not (plan.clarification or {}).get("candidates")):
+            try:
+                candidate = self.layered.context()
+                if context_applies(candidate, plan, explicit_filters):
+                    source = self.source.snapshot()
+                    if source_matches(candidate, source.device_id, source.run_id):
+                        layered_context = dict(candidate)
+                        layered_context["qa_feedback"] = self.store.layered_feedback(source.device_id, source.run_id)
+                        thread = {} if reference or clarification else select_intent_thread(
+                            layered_context, plan, getattr(self.layered, "semantic", None),
+                        )
+                        if thread:
+                            layered_context["selected_intent_thread"] = thread
+                            applied_context["intent_thread"] = {
+                                key: thread[key] for key in ("id", "description", "status")
+                            }
+                        resolved = apply_intent_thread(plan, thread) if thread else resolve_recent_reference(
+                            plan, layered_context, explicit_reference=bool(reference or clarification),
+                            allow_replay=not any(explicit_filters.get(key)
+                                                 for key in ("start", "end", "preset", "all_time")),
+                        )
+                        if resolved is not plan and resolved.entities:
+                            applied_context["reference"] = resolved.entities[0].get("value")
+                        plan = resolved
+            except Exception:
+                LOGGER.warning("已跳过本次查询的分层上下文 %s", request_id)
         if plan.needs_clarification:
             self.store.update_request(
                 request_id, status="clarifying", stage="clarification",
@@ -181,6 +224,56 @@ class QueryProcessor:
             result = self.engine.retrieve(plan, source_data=data)
             result.request_id = request_id
             iteration += 1
+        if layered_context and not source_matches(
+            layered_context, result.snapshot.device_id, result.snapshot.run_id
+        ):
+            layered_context = {}
+            if plan is not base_plan:
+                plan = base_plan
+                self.store.update_request(
+                    request_id, plan_json=json.dumps(plan.to_dict(), ensure_ascii=False)
+                )
+                self.store.audit(request_id, "plan", plan.to_dict(),
+                                 int((time.perf_counter() - started) * 1000))
+                result = self.engine.retrieve(plan, source_data=data)
+                result.request_id = request_id
+        if layered_context:
+            before = [card.get("event_id") for card in result.cards]
+            ranking_hints = rerank_candidates(result, layered_context, getattr(self.layered, 'semantic', None))
+            short = _active_intent(layered_context, plan)
+            applied_context.update(
+                short={key: short.get(key) for key in ("summary", "session_end", "recent_session")} if short else None,
+                replay=plan.time.preset == "history_replay",
+                reranked=before != [card.get("event_id") for card in result.cards],
+                ranking_hints=ranking_hints,
+            )
+        else:
+            applied_context["reference"] = None
+            applied_context.pop("intent_thread", None)
+        profile_context = None
+        profile_scope = None
+        if self.profile is not None and _is_profile_question(request["question"]):
+            try:
+                profile_scope = self.profile.scope_for_request(
+                    plan, explicit_filters
+                )
+                profile_context = self.profile.answer_context(
+                    request["question"], profile_scope, result
+                )
+            except Exception:  # noqa: BLE001
+                LOGGER.exception("画像上下文构建失败 %s", request_id)
+                profile_context = None
+        if layered_context:
+            profile_context = lupe_context(layered_context, plan, profile_context, getattr(self.layered, 'semantic', None))
+            preferences = [item for item in profile_context["items"] if item.get("provider") == "lupe"]
+            if preferences:
+                applied_context["long"] = {
+                    "version": layered_context.get("long", {}).get("version"),
+                    "labels": [item["name"] for item in preferences if item.get("dimension") not in {"avoid", "style"}],
+                    "avoided": [item["name"] for item in preferences if item.get("dimension") == "avoid"],
+                    "style": [item["name"] for item in preferences if item.get("dimension") == "style"],
+                }
+            applied_context["used"] = bool(applied_context.get("short") or preferences or applied_context["reranked"])
         if self.store.is_cancel_requested(request_id):
             self._canceled(request_id)
             return
@@ -202,6 +295,7 @@ class QueryProcessor:
             "effective_filters": result.coverage.get("effective_filters"),
             "source_watermarks": result.coverage.get("source_watermarks"),
             "retrieval_mode": result.coverage.get("retrieval_mode"),
+            "applied_context": applied_context,
             "elapsed_ms": elapsed_ms,
         })
         # 先让首屏可用；最前面的卡片版本同步写，其余详情版本后台写。
@@ -228,7 +322,7 @@ class QueryProcessor:
             return
 
         # 回答阶段：卡片已可查看，模型增量输出。
-        self._stage(request_id, "verifying", "事件卡已就绪，正在用指定 VLM 核对证据并组织回答", started)
+        self._stage(request_id, "verifying", "事件卡已就绪，正在核对截图并整理回答", started)
         model_info = self.model_identity()
         delta_buffer: list[str] = []
         last_flush = [time.monotonic()]
@@ -243,19 +337,10 @@ class QueryProcessor:
                 if chunk:
                     self._emit(request_id, "answer_delta", {"text": chunk})
 
-        profile_context = None
-        profile_scope = None
-        if self.profile is not None and _is_profile_question(request["question"]):
-            try:
-                profile_scope = self.profile.scope_for_request(
-                    plan, request.get("explicit_filters") or {}
-                )
-                profile_context = self.profile.answer_context(
-                    request["question"], profile_scope, result
-                )
-            except Exception:  # noqa: BLE001
-                LOGGER.exception("画像上下文构建失败 %s", request_id)
-                profile_context = None
+        personalization = answer_guidance(layered_context, plan) if layered_context else {}
+        if applied_context.get("replay") and applied_context.get("short"):
+            personalization["historical_reference"] = applied_context["short"].get("session_end") or ""
+        answer_options = {"personalization": personalization} if any(personalization.values()) else {}
         outcome = self.answer.answer(
             result,
             request["question"],
@@ -264,6 +349,7 @@ class QueryProcessor:
             request_id=request_id,
             model_digest=str(model_info.get("digest") or ""),
             profile_context=profile_context,
+            **answer_options,
         )
         if delta_buffer:
             self._emit(request_id, "answer_delta", {"text": "".join(delta_buffer)})
@@ -306,6 +392,7 @@ class QueryProcessor:
             "message_id": assistant_message_id,
             "query_snapshot_id": snapshot_id,
             "text": outcome.text,
+            "reasoning_notes": outcome.reasoning_notes,
             "claims": outcome.claims,
             "citations": outcome.citations,
             "verification_status": outcome.verification_status,
@@ -353,7 +440,8 @@ class QueryProcessor:
         try:
             return self.store.append_event(request_id, event_type, payload)
         except Exception:  # noqa: BLE001
-            LOGGER.exception("写入 SSE 事件失败 %s %s", request_id, event_type)
+            if self.store.get_request(request_id) is not None:
+                LOGGER.exception("写入 SSE 事件失败 %s %s", request_id, event_type)
             return 0
 
     def _canceled(self, request_id: str) -> None:

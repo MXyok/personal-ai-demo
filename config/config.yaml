@@ -20,8 +20,8 @@ paths:
   prompt: prompts/vlm_knowledge_extraction.md
 
 ocr:
-  engine: ppocrv5_http          # 远程 PP-OCRv5 服务（http://192.168.0.215:11433）
-  endpoint: http://192.168.0.215:11433
+  engine: ppocrv5_http          # 本机 CPU PP-OCRv5 服务（http://127.0.0.1:11433）
+  endpoint: http://127.0.0.1:11433
   endpoint_env: OCR_SERVICE_URL
   scale: 1.0
   jpeg_quality: 90
@@ -35,10 +35,10 @@ ocr:
   max_concurrency: 4
 
 vlm:
-  engine: ollama_qwen3vl        # 远程 Ollama + qwen3-vl-8b-local:latest
-  endpoint: http://192.168.0.215:11434
+  engine: ollama_qwen3vl        # VLM 客户端实现；后端由 endpoint 指向 vLLM
+  endpoint: http://127.0.0.1:8000
   endpoint_env: VLM_SERVICE_URL
-  model: qwen3-vl-8b-local:latest
+  model: Qwen/Qwen3-VL-8B-Instruct
   model_env: VLM_MODEL
   scale: 0.5
   jpeg_quality: 90
@@ -103,10 +103,10 @@ events:
   repair_retries: 2
   recent_events: 10
   # 正式事件聚合：单设备时间流、SQLite 业务状态、独立原图证据池。
-  store: data/event_store/events.sqlite3
-  evidence_root: data/event_store/evidence
-  derived_root: data/event_store/derived
-  export_root: data/event_store/exports
+  store: data/live_capture/events.sqlite3
+  evidence_root: data/live_capture/evidence
+  derived_root: data/live_capture/derived
+  export_root: data/live_capture/exports
   aggregation_prompt: prompts/event_aggregation_v2.md
   summary_prompt: prompts/event_summary_v2.md
   image_scale: 0.5
@@ -155,15 +155,15 @@ event_validation:
 # 源事件库只读；索引、会话、引用、反馈写在数据/检索库，不写源库。
 # ---------------------------------------------------------------------------
 retrieval:
-  source_db: data/event_store/events.sqlite3
+  source_db: data/live_capture/phone-20261120-zdjNUj/events.sqlite3
   # 上游因传输层接入调度器被判定为 semantic_config_changed，于 2026-11-11 02:14 UTC
   # 从流首开始重算新版本。重算完成前，检索固定使用最后完整版本并明确标注，
   # 不改写源库、不把重算中的空版本冒充当前手机源。
-  source_run_id: run-de1fcaea106844d1
-  source_label: "phone-01 历史完整版本（截至 2026-11-10 15:16；新版本重算中）"
+  source_run_id: null
+  source_label: "2026-11-20 手机截图（284帧，已有索引）"
   is_acceptance_fixture: false
-  state_db: data/retrieval/retrieval.sqlite3
-  thumbnails_dir: data/retrieval/thumbnails
+  state_db: data/live_capture/phone-20261120-zdjNUj/retrieval.sqlite3
+  thumbnails_dir: data/live_capture/phone-20261120-zdjNUj/thumbnails
   timezone: Asia/Shanghai
   # 当前唯一用户的默认设备；必须与源库 streams.device_id 一致。
   default_device_id: phone-01
@@ -194,8 +194,8 @@ retrieval:
     batch_size: 8
     query_instruction: "Given a user's question, retrieve screenshots and behavior records that answer it."
   vlm:
-    model: qwen3-vl-8b-local:latest
-    base_url: http://192.168.0.215:11434
+    model: Qwen/Qwen3-VL-8B-Instruct
+    base_url: http://127.0.0.1:8000
     num_ctx: 8192
     temperature: 0.0
     max_images: 2
@@ -215,7 +215,7 @@ retrieval:
 # ---------------------------------------------------------------------------
 profile:
   enabled: true
-  rules_version: profile-rules-v2
+  rules_version: profile-rules-v3
   dedupe_window_minutes: 30
   thresholds:
     interest: 3
@@ -240,7 +240,7 @@ profile:
     max_retries: 2
     # 源版本/事实变化检查周期；变化时先标记待更新，再排队增量分析。
     watcher_seconds: 15
-    auto_build: true
+    auto_build: false  # legacy profile remains readable
     # 部署时预构建全部已有记录；产品默认时间语义仍是最近 24 小时。
     initial_preset: all
   on_demand:
@@ -256,8 +256,8 @@ scheduler:
   host: 127.0.0.1
   port: 8766
   db: data/retrieval/scheduler.sqlite3
-  ollama_url: http://192.168.0.215:11434
-  model: qwen3-vl-8b-local:latest
+  upstream_url: http://127.0.0.1:8000
+  model: Qwen/Qwen3-VL-8B-Instruct
   concurrency: 1
   lease_seconds: 300
   request_timeout_seconds: 300
@@ -269,6 +269,13 @@ web:
   port: 8768
   log: logs/retrieval_web.log
   scheduler_url: http://127.0.0.1:8766
+
+# 独立移动端监听默认只绑定本机，可按部署网络设置 LAN 地址或 0.0.0.0。
+mobile:
+  enabled: true
+  host: 127.0.0.1
+  standalone_port: 8769
+  auto_start: true
 
 # ---------------------------------------------------------------------------
 # v2 情景记忆（Iterative Retrieval-driven Episodic Memory，2026-11-17 新增）
@@ -284,10 +291,12 @@ episodic:
   log: logs/episodic.log
   prompts_dir: prompts/episodic
   llm:
+    scheduler_url: http://127.0.0.1:8766
+    scheduler_priority: interactive
     # 复用项目既有 Ollama 文本/多模态接口（不新起推理服务）。
-    base_url: http://192.168.0.215:11434
-    model: qwen3-vl-8b-local:latest
-    api_style: ollama          # ollama=/api/chat；openai=/v1/chat/completions
+    base_url: http://127.0.0.1:8000
+    model: Qwen/Qwen3-VL-8B-Instruct
+    api_style: openai          # openai=/v1/chat/completions
     timeout: 300
     max_retries: 2
     keep_alive: 30m
@@ -295,9 +304,11 @@ episodic:
     max_output_tokens: 1800
     format_repair_retries: 2
   vision:
-    base_url: http://192.168.0.215:11434
-    model: qwen3-vl-8b-local:latest
-    api_style: ollama
+    scheduler_url: http://127.0.0.1:8766
+    scheduler_priority: background
+    base_url: http://127.0.0.1:8000
+    model: Qwen/Qwen3-VL-8B-Instruct
+    api_style: openai
     timeout: 300
     max_retries: 2
     image_scale: 0.5
@@ -353,10 +364,68 @@ episodic:
     persist_min_screenshots: 2
     related_min_shared_entities: 2
     related_min_similarity: 0.5
-    max_events_for_grouping: 12
   evaluation:
     output_dir: data/episodic/reports
   web:
     # 网页端：python em.py web --host 0.0.0.0 --port 8770
     host: 0.0.0.0
     port: 8770
+
+# Layered memory consumes the configured formal event stream.
+layered:
+  enabled: true
+  data_dir: data/layered
+  sync_episodic: false
+  poll_seconds: 15
+  use_model: true
+  profile_samples: 3
+  semantic:
+    enabled: true
+    topic_threshold: 0.86
+  routine:
+    min_support: 3
+    min_windows: 2
+    dormant_days: 21
+    time_habit_min_days: 2
+    app_aliases:
+      douyin: 抖音
+      xiaohongshu: 小红书
+      bilibili: 哔哩哔哩
+      neteasemusic: 网易云音乐
+
+  po4isr_auto:
+    enabled: true
+    min_new_sessions: 10
+    cooldown_hours: 24
+    min_ndcg_gain: 0.03
+    auto_publish: true
+
+  pirf_window_size: 10
+  pirf_model_budget: 12
+  formal_watch:
+    enabled: false
+    # 与历史清单隔离，避免首次开启 hdc 时重放其他设备的输入。
+    manifest_dir: data/live_capture/hdc/manifests
+    input_root: data/live_capture/hdc/live_input
+    stream_id: phone-01
+    device_id: phone-01
+    events_store: data/live_capture/phone-20261120-zdjNUj/events.sqlite3
+    frames_per_poll: 16
+  live_ingest:
+    enabled: false
+    incoming_dir: data/live_capture/hdc/incoming
+    filter_lockscreen: true
+    dedupe_sha256: true
+    max_upload_mb: 20
+    sync_wait_timeout_seconds: 0
+hdc:
+  enabled: false
+  device_serial: ""
+  poll_seconds: 30
+  device_state_path: data/layered/hdc_device_state.json
+  light_touch: false
+
+proactive:
+  enabled: true
+  threshold: 0.72
+  cooldown_seconds: 1200

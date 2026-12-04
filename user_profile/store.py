@@ -1434,6 +1434,8 @@ class ProfileStore:
             ).fetchone()
             if row is None:
                 return None
+            if row["verdict"] == "error" or "核验输出无法解析" in row["result_json"]:
+                return None
             conn.execute(
                 "UPDATE profile_verification_cache SET last_used_at=? WHERE cache_key=?",
                 (utc_now(), key),
@@ -1450,6 +1452,8 @@ class ProfileStore:
                          model: str, model_digest: str = "", prompt_version: str = "",
                          run_id: str = "", event_id: str = "", fact_id: str = "",
                          frame_id: str = "") -> None:
+        if verdict == "error" or result.get("reason") == "核验输出无法解析":
+            return
         now = utc_now()
         with self._write() as conn:
             conn.execute(

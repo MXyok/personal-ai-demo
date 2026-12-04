@@ -11,7 +11,7 @@ from pathlib import Path
 
 from PIL import Image
 
-from tests._fake import FakeServer, vlm_payload
+from tests._fake import FakeServer, openai_vlm_payload
 from tools.ocr import OCRLine, OCRResult
 from tools.vlm import MAX_OUTPUT_TOKENS, VLMError, VLMService, sanitize_system_ui
 
@@ -47,7 +47,7 @@ class VLMServiceTest(unittest.TestCase):
         )
 
     def test_analyze_sends_image_and_full_ocr(self) -> None:
-        with FakeServer({("POST", "/api/chat"): lambda body, headers: (vlm_payload(PARAGRAPH), 200)}) as server:
+        with FakeServer({("POST", "/v1/chat/completions"): lambda body, headers: (openai_vlm_payload(PARAGRAPH), 200)}) as server:
             service = self._service(server)
             ocr = OCRResult(
                 text="习嘉琪\n第三批CCF科普教育场所（合作伙伴）名单发布\n13分钟前",
@@ -65,27 +65,27 @@ class VLMServiceTest(unittest.TestCase):
             self.assertEqual(result.output_tokens, 150)
             self.assertFalse(result.repaired)
 
-            body = json.loads(server.calls_to("/api/chat")[0]["body"])
+            body = json.loads(server.calls_to("/v1/chat/completions")[0]["body"])
             self.assertEqual(body["model"], "qwen3-vl-8b-local:latest")
             self.assertEqual(body["stream"], False)
-            self.assertEqual(body["options"]["num_predict"], MAX_OUTPUT_TOKENS)
-            self.assertEqual(body["options"]["num_ctx"], 8192)
+            self.assertEqual(body["max_tokens"], MAX_OUTPUT_TOKENS)
 
-            user_message = body["messages"][-1]
-            self.assertIn("习嘉琪", user_message["content"])
-            self.assertIn("第三批CCF科普教育场所", user_message["content"])
-            self.assertIn("行数=3", user_message["content"])
-            self.assertNotIn("{{", user_message["content"], "所有占位符都必须被替换")
-            self.assertNotIn("{{OCR_TEXT}}", user_message["content"])
+            user_message = body["messages"][-1]["content"]
+            prompt = user_message[0]["text"]
+            self.assertIn("习嘉琪", prompt)
+            self.assertIn("第三批CCF科普教育场所", prompt)
+            self.assertIn("行数=3", prompt)
+            self.assertNotIn("{{", prompt, "所有占位符都必须被替换")
+            self.assertNotIn("{{OCR_TEXT}}", prompt)
 
-            raw = base64.b64decode(user_message["images"][0])
+            raw = base64.b64decode(user_message[1]["image_url"]["url"].split(",", 1)[1])
             sent = Image.open(io.BytesIO(raw))
             self.assertEqual(sent.size, (100, 200), "VLM 收到的图片必须是分辨率减半后的")
 
     def test_plain_text_ocr_accepted(self) -> None:
-        with FakeServer({("POST", "/api/chat"): lambda body, headers: (vlm_payload(PARAGRAPH), 200)}) as server:
+        with FakeServer({("POST", "/v1/chat/completions"): lambda body, headers: (openai_vlm_payload(PARAGRAPH), 200)}) as server:
             result = self._service(server).analyze(self.image, "纯文本 OCR 结果")
-            content = json.loads(server.calls_to("/api/chat")[0]["body"])["messages"][-1]["content"]
+            content = json.loads(server.calls_to("/v1/chat/completions")[0]["body"])["messages"][-1]["content"][0]["text"]
             self.assertIn("纯文本 OCR 结果", content)
             self.assertTrue(result.text)
 
@@ -97,7 +97,7 @@ class VLMServiceTest(unittest.TestCase):
             "- **内容**：张三询问李四明天是否开会，李四回复下午三点可以参加。\n"
             "2. 双方确认了会议地点。\n"
         )
-        with FakeServer({("POST", "/api/chat"): lambda body, headers: (vlm_payload(messy), 200)}) as server:
+        with FakeServer({("POST", "/v1/chat/completions"): lambda body, headers: (openai_vlm_payload(messy), 200)}) as server:
             result = self._service(server).analyze(self.image, "")
             self.assertNotIn("#", result.text)
             self.assertNotIn("- ", result.text)
@@ -112,52 +112,52 @@ class VLMServiceTest(unittest.TestCase):
         def route(body, headers):
             calls["count"] += 1
             if calls["count"] == 1:
-                return vlm_payload("很长的描述。" * 60, done_reason="length", eval_count=300), 200
-            return vlm_payload(PARAGRAPH, eval_count=160), 200
+                return openai_vlm_payload("很长的描述。" * 60, done_reason="length", eval_count=300), 200
+            return openai_vlm_payload(PARAGRAPH, eval_count=160), 200
 
-        with FakeServer({("POST", "/api/chat"): route}) as server:
+        with FakeServer({("POST", "/v1/chat/completions"): route}) as server:
             result = self._service(server).analyze(self.image, "一些 OCR 文字")
             self.assertEqual(calls["count"], 2, "超长时必须追加一次压缩调用")
             self.assertTrue(result.repaired)
             self.assertEqual(result.text, PARAGRAPH)
             self.assertTrue(result.within_limit())
 
-            second = json.loads(server.calls_to("/api/chat")[1]["body"])
+            second = json.loads(server.calls_to("/v1/chat/completions")[1]["body"])
             roles = [msg["role"] for msg in second["messages"]]
             self.assertEqual(roles, ["system", "user", "assistant", "user"])
             self.assertIn("压缩", second["messages"][-1]["content"])
 
     def test_compression_can_be_disabled(self) -> None:
         long_text = "很长的描述。" * 60
-        with FakeServer({("POST", "/api/chat"): lambda body, headers: (vlm_payload(long_text, done_reason="length", eval_count=340), 200)}) as server:
+        with FakeServer({("POST", "/v1/chat/completions"): lambda body, headers: (openai_vlm_payload(long_text, done_reason="length", eval_count=340), 200)}) as server:
             result = self._service(server, repair_overlong=False).analyze(self.image, "")
             self.assertFalse(result.repaired)
             self.assertFalse(result.within_limit())
 
     def test_empty_content_raises(self) -> None:
-        with FakeServer({("POST", "/api/chat"): lambda body, headers: (vlm_payload("   "), 200)}) as server:
+        with FakeServer({("POST", "/v1/chat/completions"): lambda body, headers: (openai_vlm_payload("   "), 200)}) as server:
             with self.assertRaises(VLMError):
                 self._service(server).analyze(self.image, "")
 
     def test_http_error_raises(self) -> None:
-        with FakeServer({("POST", "/api/chat"): lambda body, headers: ({"error": "model not found"}, 404)}) as server:
+        with FakeServer({("POST", "/v1/chat/completions"): lambda body, headers: ({"error": "model not found"}, 404)}) as server:
             with self.assertRaises(VLMError):
                 self._service(server).analyze(self.image, "")
 
     def test_ensure_model(self) -> None:
-        tags = {"models": [{"name": "qwen3-vl-8b-local:latest"}, {"name": "other:latest"}]}
-        with FakeServer({("GET", "/api/tags"): lambda body, headers: (tags, 200)}) as server:
+        tags = {"data": [{"id": "qwen3-vl-8b-local:latest"}, {"id": "other:latest"}]}
+        with FakeServer({("GET", "/v1/models"): lambda body, headers: (tags, 200)}) as server:
             service = self._service(server)
             service.ensure_model()
             self.assertIn("qwen3-vl-8b-local:latest", service.list_models())
 
-        tags = {"models": [{"name": "other:latest"}]}
-        with FakeServer({("GET", "/api/tags"): lambda body, headers: (tags, 200)}) as server:
+        tags = {"data": [{"id": "other:latest"}]}
+        with FakeServer({("GET", "/v1/models"): lambda body, headers: (tags, 200)}) as server:
             with self.assertRaises(VLMError):
                 self._service(server).ensure_model()
 
     def test_single_paragraph_helper(self) -> None:
-        with FakeServer({("POST", "/api/chat"): lambda body, headers: (vlm_payload(PARAGRAPH), 200)}) as server:
+        with FakeServer({("POST", "/v1/chat/completions"): lambda body, headers: (openai_vlm_payload(PARAGRAPH), 200)}) as server:
             result = self._service(server).analyze(self.image, "")
             self.assertTrue(result.is_single_paragraph())
 

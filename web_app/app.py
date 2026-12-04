@@ -57,6 +57,7 @@ class QueryBody(BaseModel):
     timezone: str | None = None
     filters: dict[str, Any] = Field(default_factory=dict)
     reference: dict[str, Any] = Field(default_factory=dict)
+    use_layered_context: bool = True
 
 
 class StatementBody(BaseModel):
@@ -133,6 +134,18 @@ class Context:
         self.profile_store = None
         self.profile_service = None
         self.profile_runner = None
+        self.layered = None
+        self._layered_stop = threading.Event()
+        self._layered_thread = None
+        self._live_thread = None
+        self._live_lock = threading.Lock()
+        self._hdc_thread = None
+        self._hdc_wake = threading.Event()
+        self._hdc_pipeline_lock = threading.Lock()
+        if config.raw and config.raw.get("layered.enabled") is True:
+            from memory_core.service import LayeredMemory
+
+            self.layered = LayeredMemory(config.raw.source, source=self.source)
         if self.profile_config.enabled:
             self.profile_store = ProfileStore(config, self.profile_config)
             self.profile_vlm = ProfileVLM(
@@ -151,15 +164,28 @@ class Context:
             )
         self.processor = QueryProcessor(
             config, self.store, self.index, self.engine, self.answer,
-            profile=self.profile_service,
+            profile=self.profile_service, layered=self.layered,
         )
         self.started_at = time.time()
         self._warm_started = False
 
     def start_background(self) -> None:
         self.index.start_watcher()
-        if self.profile_runner is not None:
+        if self.profile_runner is not None and self.profile_config.auto_build:
             self.profile_runner.start()
+        if self.layered is not None and self._layered_thread is None:
+            self._layered_thread = threading.Thread(
+                target=self._watch_layered, name="layered-memory", daemon=True,
+            )
+            self._layered_thread.start()
+            if self.layered.live is not None:
+                self._live_thread = threading.Thread(
+                    target=self.layered.live.run, args=(self._layered_stop,), name="live-ingest", daemon=True,
+                )
+                self._live_thread.start()
+        if self.layered is not None and self.layered.hdc is not None and self._hdc_thread is None:
+            self._hdc_thread = threading.Thread(target=self._watch_hdc, name="hdc-bridge", daemon=True)
+            self._hdc_thread.start()
         if not self._warm_started:
             self._warm_started = True
 
@@ -172,9 +198,92 @@ class Context:
 
             threading.Thread(target=warm, name="embedding-warmup", daemon=True).start()
 
+    def enable_live_ingest(self) -> Any:
+        """动态开启实时截图摄取与后台 OCR/VLM 工作线程（无需重启服务）。"""
+        if self.layered is None:
+            return None
+        with self._live_lock:
+            if self.layered.live is None:
+                from memory_core.live_ingest import LiveIngestService
+
+                self.layered.live = LiveIngestService(self.layered.config, wake=self.layered.wake_event)
+            if self._live_thread is None or not self._live_thread.is_alive():
+                self._live_thread = threading.Thread(
+                    target=self.layered.live.run, args=(self._layered_stop,), name="live-ingest", daemon=True,
+                )
+                self._live_thread.start()
+            return self.layered.live
+
+    def capture_hdc(self, *, periodic=False) -> dict:
+        from memory_core.formal_watch import FormalMicroBatch
+
+        layered = self.layered
+        bridge = layered.hdc
+        status = bridge.probe()
+        if not status["connected"]:
+            return status
+        try:
+            with self._hdc_pipeline_lock:
+                snapshot = self.source.snapshot()
+                settings = layered.settings
+                if (snapshot.device_id, snapshot.stream_id) != (
+                    settings.get("layered.formal_watch.device_id"), settings.get("layered.formal_watch.stream_id")
+                ):
+                    return {**status, "capture": "source_mismatch"}
+                if layered.microbatch is None:
+                    batch = FormalMicroBatch(self.config)
+                    self.enable_live_ingest()
+                    layered.microbatch = batch
+                else:
+                    self.enable_live_ingest()
+        except (SourceUnavailable, OSError, ValueError) as exc:
+            LOGGER.warning("hdc 微批初始化失败 (%s)", type(exc).__name__)
+            return {**status, "capture": "pipeline_unavailable"}
+        result = bridge.capture(layered.live, periodic=periodic)
+        layered.wake_event.set()
+        return result
+
+    def _watch_hdc(self) -> None:
+        bridge = self.layered.hdc
+        while not self._layered_stop.is_set():
+            self._hdc_wake.clear()
+            try:
+                if bridge.enabled:
+                    self.capture_hdc(periodic=True)
+                else:
+                    bridge.probe()
+            except Exception as exc:
+                LOGGER.warning("hdc 设备轮询失败 (%s)", type(exc).__name__)
+            self._hdc_wake.wait(bridge.poll_seconds)
+
+    def _watch_layered(self) -> None:
+        try:
+            self.layered.watch(self._layered_stop)
+        finally:
+            self.layered.close()
+
     def close(self) -> None:
+        if hasattr(self, "evaluation_jobs"):
+            self.evaluation_jobs.close()
+        if hasattr(self, "mobile_listener"):
+            self.mobile_listener.stop()
+            self.episodic_listener.stop()
+        if getattr(self, "phone", None) is not None:
+            self.phone.close()
         if self.profile_runner is not None:
             self.profile_runner.stop()
+        self._layered_stop.set()
+        self._hdc_wake.set()
+        if self.layered is not None:
+            self.layered.wake_event.set()
+            if self.layered.live is not None:
+                self.layered.live.ready.set()
+        if self._live_thread is not None:
+            self._live_thread.join(timeout=2)
+        if self._layered_thread is not None:
+            self._layered_thread.join(timeout=2)
+        elif self.layered is not None:
+            self.layered.close()
         self.processor.shutdown()
         self.scheduler.close()
 
@@ -202,12 +311,20 @@ def create_app(config_path: str | Path | None = None) -> FastAPI:
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         ctx.start_background()
+        if ctx.mobile_listener.enabled and ctx.mobile_listener.auto_start:
+            try:
+                ctx.mobile_listener.start()
+            except HTTPException as exc:
+                LOGGER.warning("移动端独立服务未能自动启动：%s", exc.detail)
         LOGGER.info("检索问答 Web 启动：source=%s db=%s", cfg.source_db, cfg.state_db)
-        yield
-        ctx.close()
+        try:
+            yield
+        finally:
+            ctx.close()
 
     app = FastAPI(title="用户近期行为检索与问答", version="1.0.0", lifespan=lifespan)
     app.state.ctx = ctx
+    app.state.main_port = int(cfg.web.get("port") or 8765)
     app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
 
     # ------------------------------------------------------------------ 页面
@@ -220,11 +337,22 @@ def create_app(config_path: str | Path | None = None) -> FastAPI:
         return FileResponse(STATIC_DIR / "favicon.svg", media_type="image/svg+xml")
 
     # ------------------------------------------------------------------ 状态
+    @app.get("/api/system/scheduler")
+    def scheduler_status(response: Response) -> dict[str, Any]:
+        response.headers["Cache-Control"] = "no-store"
+        client = SchedulerClient(cfg.scheduler_url, timeout=1)
+        try:
+            return client.stats()
+        finally:
+            client.close()
+
     @app.get("/api/health")
     def health() -> dict[str, Any]:
         scheduler_client = SchedulerClient(cfg.scheduler_url, timeout=3)
         try:
             scheduler_health = scheduler_client.health()
+            if scheduler_health.get("ok") and not scheduler_health.get("stats"):
+                scheduler_health["stats"] = scheduler_client.stats(fallback=scheduler_health.get("queue"))
         finally:
             scheduler_client.close()
         index_state = ctx.index.state()
@@ -262,6 +390,10 @@ def create_app(config_path: str | Path | None = None) -> FastAPI:
                 }
                 if ctx.profile_service is not None else {"enabled": False}
             ),
+            "layered": {
+                "enabled": ctx.layered is not None,
+                "proactive": bool(ctx.layered and ctx.layered.proactive_enabled),
+            },
         }
 
     @app.get("/api/capabilities")
@@ -345,11 +477,15 @@ def create_app(config_path: str | Path | None = None) -> FastAPI:
         }
 
     @app.delete("/api/conversations/{conversation_id}")
-    def delete_conversation(conversation_id: str) -> dict[str, Any]:
+    def delete_conversation(conversation_id: str, request: Request) -> dict[str, Any]:
+        from web_app.live import same_origin
+
+        same_origin(request)
         try:
             return ctx.store.delete_conversation(conversation_id)
         except StoreError as exc:
-            raise HTTPException(status_code=404, detail={"error_code": exc.code, "message": str(exc)}) from exc
+            status = 409 if exc.code == "conversation_busy" else 404
+            raise HTTPException(status_code=status, detail={"error_code": exc.code, "message": str(exc)}) from exc
 
     @app.post("/api/conversations/{conversation_id}/statements")
     def add_statement(conversation_id: str, body: StatementBody) -> dict[str, Any]:
@@ -372,7 +508,8 @@ def create_app(config_path: str | Path | None = None) -> FastAPI:
             question,
             client_request_id=body.client_request_id,
             timezone=body.timezone or cfg.timezone,
-            explicit_filters=body.filters or {},
+            explicit_filters={**(body.filters or {}),
+                              **({} if body.use_layered_context else {"use_layered_context": False})},
             reference=body.reference or {},
         )
         request_id = str(request["request_id"])
@@ -427,6 +564,10 @@ def create_app(config_path: str | Path | None = None) -> FastAPI:
                         saw_done = True
                     yield _sse(event)
                 status = (ctx.store.request_timing(request_id) or {}).get("status")
+                if status is None:
+                    yield _sse({"type": "done", "seq": after_seq + 1,
+                                "payload": {"status": "deleted", "request_id": request_id}})
+                    break
                 terminal = status in {"done", "error", "canceled", "interrupted", "clarifying"}
                 if terminal and saw_done:
                     # 以最后一条 done 事件为准，再给数据库一个很短的排空窗口。
@@ -597,13 +738,14 @@ def create_app(config_path: str | Path | None = None) -> FastAPI:
         service = _profile_service()
         filters = _profile_filters(preset, start, end, devices)
         scope = service.scope_from_filters(filters)
-        return service.overview(scope, auto=auto)
+        return service.overview(scope, auto=auto and ctx.profile_config.auto_build)
 
     @app.post("/api/profile/analyze")
     def profile_analyze(body: ProfileFiltersBody) -> dict[str, Any]:
         service = _profile_service()
         scope = service.scope_from_filters(body.filters or {})
-        result = service.ensure_analysis(scope, requested_by="api")
+        result = (ctx.profile_runner.submit_manual(scope) if ctx.profile_runner is not None
+                  else service.ensure_analysis(scope, requested_by="api"))
         return {"scope": scope.public(), **result}
 
     @app.get("/api/profile/assertions/{version_id}")
@@ -727,7 +869,14 @@ def create_app(config_path: str | Path | None = None) -> FastAPI:
     # ------------------------------------------------------------------ 反馈
     @app.post("/api/feedback")
     def create_feedback(body: FeedbackBody) -> dict[str, Any]:
-        if not body.comment.strip() and not body.suggested_text.strip():
+        vote = body.kind in {"thumbs_up", "thumbs_down", "preference_inaccurate"}
+        if vote:
+            target = ctx.store.get_request(body.request_id) if body.request_id else None
+            if (not target or body.target_type != "answer" or not target.get("assistant_message_id")
+                    or (body.message_id and body.message_id != target["assistant_message_id"])
+                    or (body.conversation_id and body.conversation_id != target["conversation_id"])):
+                raise HTTPException(400, detail="请为已完成的回答提交反馈")
+        if not vote and not body.comment.strip() and not body.suggested_text.strip():
             raise HTTPException(status_code=400, detail={"error_code": "empty_feedback",
                                                          "message": "请填写标错说明或补充内容"})
         feedback = ctx.store.add_feedback(
@@ -763,6 +912,13 @@ def create_app(config_path: str | Path | None = None) -> FastAPI:
     # Native HarmonyOS client: read-only event projections.
     from web_app.mobile import register_mobile_routes
     register_mobile_routes(app, ctx)
+    from web_app.evaluation import register_evaluation_routes
+    from web_app.layered import _same_origin, register_layered_routes
+    from web_app.services import register_service_routes
+
+    register_layered_routes(app, ctx)
+    register_evaluation_routes(app, ctx, _same_origin)
+    register_service_routes(app, ctx, _same_origin)
 
     return app
 

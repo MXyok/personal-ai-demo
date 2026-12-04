@@ -198,6 +198,13 @@ class UnderstandingService:
         self._vision_prompt = None
         self._structure_prompt = None
 
+    def import_description(self, shot: dict[str, Any], description: str, ocr_text: str,
+                           *, commit: bool = True) -> None:
+        item = self._heuristic(shot, description, ocr_text[:self.max_ocr])
+        item.update(screenshot_id=shot["screenshot_id"], source="formal_events")
+        self.repo.save_understanding(item, commit=False)
+        self.repo.set_status(shot["screenshot_id"], STATUS_COMPLETED, commit=commit)
+
     # ------------------------------------------------------------------ 主入口
     def ensure(self, screenshot_id: str, *, force: bool = False,
                allow_vision: bool = True, use_llm: bool | None = None,

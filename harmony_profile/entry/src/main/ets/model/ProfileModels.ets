@@ -38,6 +38,32 @@ export interface TabItem {
   subtitle: string;
 }
 
+export interface SuggestionDraft {
+  title: string;
+  sections: string[];
+}
+
+export interface ProactiveSuggestion {
+  id: string;
+  purpose: string;
+  response: string;
+  expires_at: number;
+  draft?: SuggestionDraft;
+}
+
+export interface SuggestionsResponse {
+  suggestions: ProactiveSuggestion[];
+}
+
+export interface SuggestionFeedbackResponse {
+  suggestion: ProactiveSuggestion;
+}
+
+export interface SuggestionFeedbackBody {
+  action: string;
+  reason: string;
+}
+
 export interface VerificationInfo {
   verified?: boolean;
   checked_units?: number;

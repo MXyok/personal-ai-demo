@@ -171,11 +171,14 @@ class ChatClient(BaseHTTPClient):
         self.temperature = temperature
         self.num_ctx = num_ctx
         self.num_predict = num_predict
+        self.scheduler = None
+        self.priority = "background"
+        self.kind = "episodic"
 
     def chat(self, messages: Sequence[dict[str, Any]], *, json_mode: bool = True,
              num_predict: int | None = None, temperature: float | None = None) -> dict[str, Any]:
         started = time.perf_counter()
-        if self.api_style == "openai":
+        if self.scheduler or self.api_style == "openai":
             payload: dict[str, Any] = {
                 "model": self.model,
                 "messages": list(messages),
@@ -184,7 +187,21 @@ class ChatClient(BaseHTTPClient):
             }
             if json_mode:
                 payload["response_format"] = {"type": "json_object"}
-            data = self.post_json("/v1/chat/completions", payload)
+            if self.scheduler:
+                converted = []
+                for message in messages:
+                    item = {**message}
+                    images = item.pop("images", [])
+                    if images:
+                        item["content"] = [{"type": "text", "text": item.get("content", "")}, *[
+                            {"type": "image_url", "image_url": {"url": "data:image/jpeg;base64," + image}}
+                            for image in images
+                        ]]
+                    converted.append(item)
+                data = self.scheduler.chat({**payload, "messages": converted, "stream": False},
+                                           priority=self.priority, kind=self.kind)
+            else:
+                data = self.post_json("/v1/chat/completions", payload)
             content = ((data.get("choices") or [{}])[0].get("message") or {}).get("content", "")
             meta = {"model": data.get("model") or self.model,
                     "output_tokens": (data.get("usage") or {}).get("completion_tokens")}
@@ -211,6 +228,14 @@ class ChatClient(BaseHTTPClient):
         return {"content": content or "", "elapsed_ms": elapsed, **meta}
 
 
+def _use_scheduler(client, config, kind):
+    if config.get("scheduler_url"):
+        from retrieval.scheduler_client import SchedulerClient
+        client.scheduler = SchedulerClient(str(config["scheduler_url"]), timeout=client.timeout)
+        client.kind = kind
+        client.priority = config.get("scheduler_priority", "background")
+
+
 class LLMClient:
     """结构化 LLM 调用：JSON 校验、修复重试与调用审计。"""
 
@@ -231,6 +256,7 @@ class LLMClient:
             num_predict=int(config.get("max_output_tokens") or 1200),
             session=session,
         )
+        _use_scheduler(self.chat_client, config, "episodic_answer")
         self.repair_retries = int(config.get("format_repair_retries") or 0)
         self.model = self.chat_client.model
         self.audit = audit
@@ -319,6 +345,7 @@ class VisionClient:
             num_predict=int(config.get("num_predict") or 900),
             session=session,
         )
+        _use_scheduler(self.chat_client, config, "episodic_vision")
         self.scale = float(config.get("image_scale") or 0.5)
         self.quality = int(config.get("image_quality") or 90)
 

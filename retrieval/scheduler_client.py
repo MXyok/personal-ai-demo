@@ -7,7 +7,34 @@ Web 问答和事件聚合都通过同一调度入口；本客户端只负责协�
 from __future__ import annotations
 
 import json
+from datetime import datetime, timezone
 from typing import Any, Callable, Iterator
+
+
+def queue_summary(queue: dict[str, Any], recent: list[dict[str, Any]]) -> dict[str, Any]:
+    counts = queue.get("status_counts") or {}
+    pending = queue.get("pending_sample") or []
+    running = []
+    for task in queue.get("running") or []:
+        elapsed = None
+        if task.get("started_at"):
+            try:
+                started = datetime.fromisoformat(task["started_at"].replace("Z", "+00:00"))
+                elapsed = round(max(0.0, (datetime.now(timezone.utc) - started).total_seconds()), 1)
+            except (ValueError, TypeError):
+                pass
+        running.append({"kind": task.get("kind"), "priority": task.get("priority"), "elapsed_seconds": elapsed})
+    terminal = [row for row in recent if row.get("status") in {"done", "error", "canceled", "interrupted"}]
+    fields = ("kind", "priority", "status", "wait_ms", "run_ms", "finished_at")
+    return {
+        "ok": True, "running": running, "pending_total": counts.get("pending", 0),
+        "interactive_pending": sum(row["priority"] >= 10 for row in pending),
+        "background_pending": sum(row["priority"] < 10 for row in pending),
+        "pending_counts_partial": counts.get("pending", 0) > len(pending),
+        "completed": counts.get("done", 0), "failed": counts.get("error", 0) + counts.get("interrupted", 0),
+        "canceled": counts.get("canceled", 0),
+        "recent": [{field: row.get(field) for field in fields} for row in terminal[:5]],
+    }
 
 
 class SchedulerError(RuntimeError):
@@ -29,7 +56,7 @@ class SchedulerClient:
 
             # 本地调度服务不能走环境里的 HTTP(S)_PROXY。
             self._client = httpx.Client(
-                timeout=httpx.Timeout(self.timeout, connect=10.0), trust_env=False
+                timeout=httpx.Timeout(self.timeout, connect=min(10.0, self.timeout)), trust_env=False
             )
         return self._client
 
@@ -40,6 +67,20 @@ class SchedulerClient:
             return response.json()
         except Exception as exc:  # noqa: BLE001
             return {"ok": False, "error": str(exc)}
+
+    def stats(self, *, fallback: dict[str, Any] | None = None) -> dict[str, Any]:
+        try:
+            response = self._http().get(f"{self.base_url}/stats")
+            if response.status_code != 404:
+                response.raise_for_status()
+                return response.json()
+            # Older shared schedulers still expose queue state and terminal timings.
+            response = self._http().get(f"{self.base_url}/v1/jobs", params={"limit": 50})
+            response.raise_for_status()
+            data = response.json()
+            return queue_summary(data.get("queue") or fallback or {}, data.get("jobs") or [])
+        except Exception as exc:  # noqa: BLE001
+            return queue_summary(fallback, []) if fallback else {"ok": False, "error": str(exc)}
 
     def chat(
         self,

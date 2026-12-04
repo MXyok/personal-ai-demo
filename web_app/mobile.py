@@ -5,7 +5,10 @@ from datetime import datetime, timedelta
 from typing import Any
 from zoneinfo import ZoneInfo
 
-from fastapi import HTTPException, Query
+from fastapi import HTTPException, Query, Response
+
+from proactive.context_assembler import source_matches
+from retrieval.source import SourceUnavailable
 
 
 def register_mobile_routes(app: Any, ctx: Any) -> None:
@@ -24,6 +27,29 @@ def register_mobile_routes(app: Any, ctx: Any) -> None:
             if isinstance(fact.get(key), str) and fact[key]:
                 return fact[key]
         return " · ".join(str(fact.get(key)) for key in ("subject", "action", "object", "result") if fact.get(key))
+
+    @app.get("/api/mobile/profile")
+    def mobile_profile(response: Response) -> dict[str, Any]:
+        response.headers["Cache-Control"] = "no-store"
+        layered = getattr(ctx, "layered", None)
+        if layered is None:
+            return {"enabled": False, "long": {}, "short": {}}
+        try:
+            view = layered.context()
+            snapshot = ctx.source.snapshot()
+        except SourceUnavailable as exc:
+            raise HTTPException(503, detail="当前设备事件不可用") from exc
+        if view and not source_matches(view, snapshot.device_id, snapshot.run_id):
+            raise HTTPException(409, detail="来源版本已变化，请刷新")
+        long, short = view.get("long") or {}, view.get("short") or {}
+        intent = short.get("dominant_short_term_intent") or {}
+        return {
+            "enabled": True, "device_id": snapshot.device_id, "run_id": snapshot.run_id,
+            "snapshot_id": snapshot.snapshot_id, "data_end": snapshot.data_end,
+            "long": {key: long.get(key) for key in ("version", "text", "assertions", "created_at")},
+            "short": {"session_id": short.get("session_id"), "as_of": short.get("as_of"),
+                      "summary": intent.get("summary"), "confidence": intent.get("confidence")},
+        }
 
     @app.get("/api/mobile/events")
     def mobile_events(cursor: int = Query(0, ge=0), limit: int = Query(20, ge=1, le=60),

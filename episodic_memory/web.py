@@ -19,6 +19,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from episodic_memory.storage import sync_counts
+
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import FileResponse, HTMLResponse, Response
 from PIL import Image
@@ -220,7 +222,11 @@ def create_app(config: EpisodicConfig, *, orchestrator: Orchestrator | None = No
 
     @app.get("/api/health")
     def health() -> dict[str, Any]:
-        return {"ok": True, "time": now_iso(), "warmup": state.warmup}
+        return {"ok": True, "service": "episodic_memory", "time": now_iso(), "warmup": state.warmup}
+
+    @app.get("/api/stats")
+    def stats() -> dict[str, Any]:
+        return sync_counts(config.db_path)
 
     @app.get("/api/status")
     def status() -> dict[str, Any]:

@@ -246,6 +246,33 @@ class RetrievalTestCase(unittest.TestCase):
         self.assertEqual(types, {"event", "fact", "frame"})
         self.assertTrue(any(item["verification_status"] == "system_note" for item in claims))
 
+    def test_answer_cleans_prose_without_losing_citations(self) -> None:
+        from retrieval.answer import AnswerOutcome, _clean_answer
+
+        db = build_fixture(self.root, [simple_event("eA", dt(10), "机主查看微信")])
+        cfg = make_config(self.root, db)
+        source, _, _ = make_engine(cfg)
+        ctx = EvidenceContext(markers={
+            "E1": {"type": "event", "event_version_id": "ev1"},
+            "F1": {"type": "fact", "fact_id": "f1"},
+            "V1": {"type": "frame", "evidence_version_id": "frame1"},
+            "P1": {"type": "profile", "assertion_version_id": "profile1"},
+        })
+        raw = ("你在2026-11-20T14:42:41+08:00查看了微信 e000002@14:42，"
+               "成熟度为 supported [E1][F1][V1][P1][F99]。")
+        text = _clean_answer(raw)
+        self.assertIn("2026年11月20日 14:42", text)
+        self.assertNotRegex(text, r"supported|candidate|e000002|\+08:00|成熟度")
+        claims, citations = AnswerBuilder(cfg, source).parse_claims(text, ctx)
+        self.assertEqual([ref["marker"] for ref in citations], ["E1", "F1", "V1", "P1"])
+        self.assertEqual(claims[-1]["verification_status"], "system_note")
+        self.assertEqual(AnswerOutcome("", [], [], "no_hit", "no_hit").public()["reasoning_notes"], [])
+
+        ctx.other_side_phrases = ["那我买完了"]
+        guarded = AnswerBuilder(cfg, source)._apply_attribution_guard("你买完了鸡蛋饼 [E1]。", ctx)
+        self.assertIn("是对方说的", guarded)
+        self.assertNotIn("你买完了", guarded)
+
     # ------------------------------------------------------------------ 媒体
     def test_media_path_and_thumbnail(self) -> None:
         db = build_fixture(self.root, [simple_event("eA", dt(10), "机主查看微信")])

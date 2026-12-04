@@ -600,7 +600,7 @@ class IterativeRetriever:
             sufficient = bool((decision.get("sufficiency") or {}).get("sufficient"))
             score = float((decision.get("sufficiency") or {}).get("score") or 0.0)
             threshold = float(self.config.get("retrieval.sufficiency_threshold") or 0.75)
-            outcome.sufficient = sufficient and score >= threshold * 0.8
+            outcome.sufficient = bool(hits) and sufficient and score >= threshold
             for gap in decision.get("information_gaps") or []:
                 if gap and gap not in outcome.gaps:
                     outcome.gaps.append(str(gap))
@@ -715,8 +715,8 @@ class IterativeRetriever:
                  queries: Sequence[QuerySpec], stats: dict[str, Any]) -> dict[str, Any]:
         if self.llm is None:
             return {"evidence_summary": "", "discovered_entities": [],
-                    "information_gaps": [], "next_queries": [],
-                    "sufficiency": {"sufficient": round_no >= 1, "score": 1.0,
+                    "information_gaps": ["未配置 LLM，无法评估证据充分性"], "next_queries": [],
+                    "sufficiency": {"sufficient": False, "score": 0.0,
                                     "reason": "未配置 LLM，单轮停止"},
                     "stop": True}
         if self._analysis_prompt is None:

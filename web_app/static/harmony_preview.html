@@ -1,182 +1,255 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>画像雷达 · HarmonyOS 设计预览</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>鸿蒙端预览 · 个人 AI</title>
 <style>
-:root{--bg:#f5f9ff;--surface:#fff;--ink:#0f1f3d;--soft:#33445f;--muted:#6e7e9b;--faint:#97a6be;--line:#e4edf9;--blue:#2563eb;--cyan:#06b6d4;--violet:#7c3aed;--green:#10b981;--amber:#f59e0b;--rose:#f43f5e;--blue-soft:#eaf2ff;--cyan-soft:#e6faff;--violet-soft:#f3edff;--green-soft:#e8fbf4;--amber-soft:#fff7e6;--rose-soft:#fff0f3}
-*{box-sizing:border-box}html,body{margin:0;min-height:100%}body{font-family:-apple-system,BlinkMacSystemFont,"HarmonyOS Sans","Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;background:linear-gradient(145deg,#f9fcff 0%,#edf5ff 52%,#f7faff 100%);color:var(--ink);-webkit-font-smoothing:antialiased}
-body:before{content:"";position:fixed;inset:0;background-image:linear-gradient(rgba(232,241,252,.55) 1px,transparent 1px),linear-gradient(90deg,rgba(232,241,252,.45) 1px,transparent 1px);background-size:100% 38px,38px 100%;pointer-events:none;mask-image:linear-gradient(to bottom,rgba(0,0,0,.6),transparent 82%)}
-body:after{content:"";position:fixed;width:420px;height:420px;right:-180px;top:-180px;border-radius:50%;background:#d9e9ff;opacity:.55;filter:blur(2px);pointer-events:none}
-.shell{position:relative;max-width:1180px;margin:0 auto;padding:18px 20px 46px;z-index:1}
-.top{display:flex;align-items:center;gap:12px;padding:2px 0 14px}
-.logo{width:44px;height:44px;border-radius:15px;display:grid;place-items:center;color:#fff;font-weight:800;font-size:21px;background:linear-gradient(135deg,#2563eb,#06b6d4);box-shadow:0 10px 24px rgba(37,99,235,.24)}
-.brand{min-width:0;flex:1}.brand h1{margin:0;font-size:19px;letter-spacing:.2px}.brand p{margin:3px 0 0;font-size:8px;letter-spacing:2px;color:var(--faint);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.status{text-align:right;font-size:9px;color:var(--muted)}.status b{display:inline-flex;align-items:center;gap:5px;color:var(--green);font-weight:600}.status .dot{width:6px;height:6px;border-radius:50%;background:currentColor}.status small{display:block;color:var(--faint);font-size:8px;margin-top:2px}
-.scope{display:flex;align-items:center;gap:6px;flex-wrap:wrap;padding:2px 0 10px}.chip{border:1px solid var(--line);background:var(--surface);color:var(--soft);border-radius:999px;padding:6px 13px;font-size:11px;cursor:pointer}.chip.active{background:var(--blue);border-color:var(--blue);color:#fff}.chip:hover{border-color:#a9bfe8}.scope .range{margin-left:auto;font-size:9px;color:var(--muted)}.scope .device{font-size:9px;color:var(--faint)}
-.tabs{display:flex;background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:5px;margin:2px 0 14px;box-shadow:0 8px 22px rgba(18,34,64,.04)}.tab{flex:1;border:0;background:transparent;padding:7px 4px 6px;border-radius:10px;color:var(--muted);cursor:pointer}.tab b{display:block;font-size:12px;font-weight:500}.tab span{display:block;font-size:7px;letter-spacing:1.2px;color:var(--faint);margin-top:2px}.tab.active{background:var(--blue-soft)}.tab.active b{color:var(--blue);font-weight:700}.tab.active span{color:var(--cyan)}
-.notice{border:1px solid #f2dcb2;background:#fff9ec;color:#8a5308;border-radius:12px;padding:9px 12px;font-size:10px;line-height:1.7;margin-bottom:12px}.notice.danger{border-color:#f2c4c4;background:#fff1f1;color:#93201f}
-.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.kpi{background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:13px;box-shadow:0 8px 20px rgba(18,34,64,.04)}.kpi .k{display:flex;align-items:center;justify-content:space-between;font-size:11px;color:var(--soft)}.kpi .k i{width:25px;height:25px;border-radius:9px;display:grid;place-items:center;font-style:normal;font-size:12px}.kpi .v{font-size:26px;font-weight:750;margin:7px 0 2px}.kpi .h{font-size:9px;color:var(--faint)}
-.card{background:var(--surface);border:1px solid var(--line);border-radius:17px;padding:14px;box-shadow:0 10px 24px rgba(18,34,64,.045);margin-top:10px}.card-h{display:flex;align-items:flex-end;justify-content:space-between;gap:8px;margin-bottom:9px}.card-h h2{margin:0;font-size:15px}.card-h p{margin:2px 0 0;font-size:7px;letter-spacing:1.4px;color:var(--faint)}.card-h a{font-size:10px;color:var(--blue);text-decoration:none}
-.two{display:grid;grid-template-columns:170px 1fr;gap:12px;align-items:center}.ring{width:156px;height:156px;border-radius:50%;display:grid;place-items:center;position:relative;background:conic-gradient(var(--blue) 0 62%,var(--amber) 62% 78%,var(--rose) 78% 88%,#dfe9f7 88% 100%)}.ring:after{content:"";position:absolute;inset:12px;background:var(--surface);border-radius:50%}.ring .c{position:relative;z-index:1;text-align:center}.ring .c b{display:block;font-size:29px;line-height:1.1}.ring .c span{display:block;font-size:9px;color:var(--muted)}.ring .c em{display:block;font-style:normal;font-size:7px;letter-spacing:1.3px;color:var(--faint);margin-top:2px}
-.legend{display:grid;gap:7px;max-width:300px}.legend .row{display:flex;align-items:center;gap:6px;font-size:10px;color:var(--muted)}.legend .row i{width:7px;height:7px;border-radius:50%}.legend .row b{margin-left:auto;color:var(--ink);font-weight:650}.bar{display:flex;align-items:center;gap:9px;font-size:11px;color:var(--soft);margin:7px 0}.bar .lbl{width:64px}.bar .track{flex:1;height:8px;border-radius:999px;background:var(--blue-soft);overflow:hidden}.bar .fill{height:100%;border-radius:999px;background:linear-gradient(90deg,var(--blue),#7dd3fc)}.bar .num{width:24px;text-align:right;font-size:10px;color:var(--ink)}
-.rank{display:grid;gap:8px}.rank .row{display:flex;gap:8px;align-items:flex-start}.rank .no{width:16px;font-size:10px;color:var(--blue);font-weight:700;padding-top:2px}.rank .body{flex:1}.rank .line{display:flex;justify-content:space-between;gap:8px;font-size:11px;color:var(--soft)}.rank .track{height:5px;background:var(--blue-soft);border-radius:999px;margin-top:4px;overflow:hidden}.rank .fill{height:100%;border-radius:999px;background:linear-gradient(90deg,var(--blue),var(--cyan))}
-.item{border:1px solid var(--line);background:var(--surface);border-radius:16px;padding:13px;margin-bottom:10px;box-shadow:0 8px 20px rgba(18,34,64,.04);cursor:pointer}.item:hover{border-color:#b8cbf0}.item-top{display:flex;gap:5px;align-items:center;flex-wrap:wrap}.badge{display:inline-flex;align-items:center;border-radius:999px;padding:3px 8px;font-size:9px;font-weight:600}.badge.interest{color:var(--blue);background:var(--blue-soft)}.badge.intent{color:var(--violet);background:var(--violet-soft)}.badge.pattern{color:#0891b2;background:var(--cyan-soft)}.badge.preference{color:var(--amber);background:var(--amber-soft)}.badge.ok{color:var(--green);background:var(--green-soft)}.badge.warn{color:var(--amber);background:var(--amber-soft)}.badge.review{color:var(--rose);background:var(--rose-soft)}.item h3{margin:7px 0 5px;font-size:15px;line-height:1.4}.item p{margin:0;font-size:11px;line-height:1.7;color:var(--soft);display:-webkit-box;-webkit-line-clamp:4;-webkit-box-orient:vertical;overflow:hidden}.item .meta{display:flex;gap:9px;flex-wrap:wrap;margin-top:8px;font-size:9px;color:var(--muted)}.thumbs{display:flex;gap:6px;margin-top:8px}.thumb{width:47px;height:74px;border-radius:7px;overflow:hidden;background:var(--blue-soft);border:1px solid var(--line)}.thumb img{width:100%;height:100%;object-fit:cover;display:block}.thumb span{display:block;font-size:7px;color:#fff;background:rgba(15,31,61,.6);margin-top:-13px;padding:1px 3px;position:relative}
-.steps{margin-top:8px;border-left:1px solid var(--line);padding-left:12px;display:grid;gap:7px}.step{position:relative;font-size:10px;color:var(--soft)}.step:before{content:"";position:absolute;left:-16px;top:4px;width:7px;height:7px;border-radius:50%;background:var(--blue);box-shadow:0 0 0 3px var(--blue-soft)}.step time{color:var(--faint);font-size:9px;margin-right:6px}.stage{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin-bottom:10px}.stage div{background:var(--surface);border:1px solid var(--line);border-radius:11px;padding:8px;text-align:center}.stage b{display:block;font-size:17px}.stage span{font-size:9px;color:var(--muted)}.mem{border:1px solid #c9ecf5;background:var(--cyan-soft);border-radius:10px;padding:9px;margin-bottom:7px}.mem p{margin:0;font-size:11px;color:var(--soft)}.mem small{font-size:9px;color:var(--faint)}
-.empty{padding:30px 18px;text-align:center;background:var(--surface);border:1px solid var(--line);border-radius:16px;color:var(--muted);font-size:11px}.empty b{display:block;color:var(--ink);font-size:15px;margin-bottom:5px}.error{border-color:#f2c4c4;background:#fff1f1;color:#93201f}.error button{margin-top:9px;border:0;border-radius:999px;background:#fff;color:#93201f;padding:7px 14px;font-size:11px;cursor:pointer}
-.overlay{position:fixed;inset:0;background:rgba(15,31,61,.28);backdrop-filter:blur(3px);display:none;z-index:20;padding:16px;overflow:auto}.overlay.show{display:block}.modal{max-width:760px;margin:0 auto;background:var(--bg);border-radius:20px;border:1px solid var(--line);box-shadow:0 24px 70px rgba(18,34,64,.25);padding:15px}.modal-h{display:flex;align-items:center;gap:8px;margin-bottom:9px}.modal-h button{border:0;background:var(--blue-soft);color:var(--blue);border-radius:10px;width:32px;height:32px;font-size:20px;cursor:pointer}.modal-h h2{margin:0;font-size:16px;flex:1}.modal-h em{font-style:normal;font-size:9px;color:var(--faint)}.detail-text{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:11px;font-size:12px;line-height:1.75;color:var(--soft);white-space:pre-wrap}.ev{display:flex;gap:8px;border:1px solid var(--line);background:var(--surface);border-radius:10px;padding:7px;margin-top:7px;font-size:10px;color:var(--soft)}.ev .thumb{flex:0 0 44px;height:68px}.ev b{display:block;font-size:10px}.ev small{display:block;color:var(--faint);font-size:9px;margin-top:2px}.close{margin-top:12px;border:0;background:var(--blue);color:#fff;border-radius:999px;padding:8px 16px;font-size:11px;cursor:pointer}
-.foot{margin-top:16px;font-size:9px;color:var(--faint);line-height:1.7}.foot b{color:var(--muted)}
-@media(max-width:600px){.shell{padding:12px 12px 34px}.brand h1{font-size:17px}.brand p{font-size:7px;letter-spacing:1.2px}.status small{display:none}.scope .range{width:100%;margin-left:0}.grid{gap:8px}.kpi{padding:11px}.kpi .v{font-size:23px}.two{grid-template-columns:140px 1fr;gap:8px}.ring{width:132px;height:132px}.ring:after{inset:11px}.ring .c b{font-size:25px}.item p{-webkit-line-clamp:5}.card{padding:12px;border-radius:15px}.tabs{margin-bottom:10px}.stage b{font-size:15px}}
+:root { color-scheme: light dark; font: 16px/1.55 system-ui, sans-serif; color: #17283a; background: #edf2f7; }
+body { margin: 0; }
+main { width: min(38rem, 100% - 2rem); margin: 1.5rem auto; }
+header { margin-bottom: 1rem; }
+h1 { font-size: 1.55rem; margin: 0; }
+h2 { font-size: 1.05rem; margin: 0 0 .45rem; }
+h3 { font-size: .95rem; }
+p { margin: .4rem 0 .75rem; }
+nav, .controls { display: flex; gap: .5rem; flex-wrap: wrap; margin: .6rem 0; }
+button { font: inherit; color: inherit; cursor: pointer; padding: .42rem .7rem; background: #f8faff; border: 1px solid #b4c2d5; border-radius: .55rem; }
+button[aria-selected="true"], button.primary { color: #fff; background: #245376; border-color: #245376; }
+button:disabled { cursor: default; opacity: .55; }
+button:focus-visible { outline: 3px solid #45a7bf; outline-offset: 2px; }
+article { background: #fff; border: 1px solid #d5dfeb; padding: .82rem 1rem; border-radius: .8rem; margin: .65rem 0; overflow-wrap: anywhere; }
+img { max-width: 100%; max-height: 15rem; border-radius: .45rem; }
+.muted { color: #51677e; font-size: .9rem; }
+.error { color: #a3302b; }
+.preference { white-space: pre-line; }
+details summary { cursor: pointer; }
+@media (prefers-color-scheme: dark) {
+  :root { color: #e3ecf6; background: #101925; }
+  article, button { color: inherit; background: #192737; border-color: #40536a; }
+  .muted { color: #adc1d7; }
+  .error { color: #ffaca8; }
+}
 </style>
 </head>
 <body>
-<div class="shell">
-  <div class="top">
-    <div class="logo">P</div>
-    <div class="brand"><h1>行为画像 · 数据雷达</h1><p>HARMONYOS DESIGN PREVIEW / PHONE-01</p></div>
-    <div class="status" id="status"><b><i class="dot"></i>待连接</b><small>192.168.0.215:8765</small></div>
-  </div>
-  <div class="scope" id="scope"></div>
-  <div id="notice"></div>
-  <div class="tabs" id="tabs">
-    <button class="tab active" data-tab="overview"><b>总览</b><span>OVERVIEW</span></button>
-    <button class="tab" data-tab="interest"><b>主题</b><span>INTERESTS</span></button>
-    <button class="tab" data-tab="intent"><b>意图</b><span>INTENTS</span></button>
-    <button class="tab" data-tab="evidence"><b>证据</b><span>EVIDENCE</span></button>
-  </div>
-  <div id="content"><div class="empty"><b>正在连接画像雷达…</b>读取 /api/profile/overview</div></div>
-  <div class="foot">此页是 <b>HarmonyOS 原生界面的浏览器设计预览</b>，用于查看配色/布局/数据；原生工程在 <b>harmony_profile/</b>。只读 API，不修改画像。</div>
-</div>
-<div class="overlay" id="overlay"><div class="modal" id="modal"></div></div>
+<main>
+  <header>
+    <h1>鸿蒙端预览</h1>
+    <p class="muted" id="source" aria-live="polite">正在读取数据源状态…</p>
+  </header>
+  <nav role="tablist" aria-label="移动端视图">
+    <button type="button" id="tab-profile" data-mode="profile" role="tab" aria-controls="content" aria-selected="true">画像概览</button>
+    <button type="button" id="tab-events" data-mode="events" role="tab" aria-controls="content" aria-selected="false">事件流</button>
+    <button type="button" id="tab-suggestions" data-mode="suggestions" role="tab" aria-controls="content" aria-selected="false">主动建议</button>
+  </nav>
+  <button type="button" id="refresh">刷新当前视图</button>
+  <section id="content" role="tabpanel" aria-labelledby="tab-profile" aria-live="polite"></section>
+</main>
 <script>
 'use strict';
-const $ = (s, r = document) => r.querySelector(s);
-const $$ = (s, r = document) => Array.from(r.querySelectorAll(s));
-const state = { preset: 'all', tab: 'overview', data: null, item: null };
-const PRESETS = [{ key: '24h', label: '24 小时' }, { key: 'yesterday', label: '昨天' }, { key: 'all', label: '全部' }];
-const TYPE = { interest: ['兴趣主题', 'interest'], intent: ['近期目标', 'intent'], pattern: ['重复模式', 'pattern'], preference: ['选择偏好', 'preference'] };
-const LEVEL = { strong: ['支持较充分', 'ok'], some: ['有一定支持', 'ok'], limited: ['证据有限', 'warn'] };
-const STAGE = { in_progress: ['进行中', 'interest'], completed: ['已完成', 'ok'], abandoned: ['用户声明放弃', 'review'], unknown: ['阶段未知', 'warn'] };
-function esc(v) { return String(v == null ? '' : v).split('&').join('&amp;').split('<').join('&lt;').split('>').join('&gt;').split('"').join('&quot;'); }
-function fmt(v) { if (!v) return '—'; const d = new Date(v); if (Number.isNaN(d.getTime())) return String(v); return `${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; }
-function fmtRange(s) { if (!s) return '全部已有记录'; if (s.preset === 'all') return '全部已有记录'; return `${fmt(s.start)} ~ ${fmt(s.end)}`; }
-function itemsOf(type) { if (!state.data) return []; return [...state.data.supported, ...state.data.candidates, ...state.data.needs_review, ...state.data.needs_update, ...state.data.negated, ...state.data.removed].filter(x => x.assertion_type === type); }
-function supportedOf(type) { return state.data ? state.data.supported.filter(x => x.assertion_type === type) : []; }
-function topItems(limit) { return state.data ? state.data.supported.slice().sort((a, b) => b.support_count - a.support_count).slice(0, limit) : []; }
-function thumb(ev) { const url = ev.thumb_url || (ev.sha256 ? `/api/profile/evidence/${ev.sha256}/thumbnail?w=320` : ''); return url ? `<div class="thumb"><img src="${esc(url)}" loading="lazy" alt=""><span>${esc(ev.event_id || '')}</span></div>` : ''; }
-function badge(label, cls) { return `<span class="badge ${cls}">${esc(label)}</span>`; }
-function itemCard(it, withSteps = false) {
-  const t = TYPE[it.assertion_type] || ['主题', 'interest'];
-  const lv = it.maturity === 'supported' ? (LEVEL[it.support_level] || ['有支持', 'ok']) : ['候选 · 证据有限', 'warn'];
-  const st = it.assertion_type === 'intent' ? (STAGE[it.intent_stage] || STAGE.unknown) : null;
-  const stateBadge = it.user_state === 'negated' ? badge('用户已否定', 'review') : (it.scope_status === 'removed' ? badge('用户已移除', 'review') : (it.review_state === 'needs_update' ? badge('待更新', 'warn') : (it.review_state === 'needs_review' ? badge('待复核', 'review') : '')));
-  return `<article class="item" data-version="${esc(it.version_id)}">
-    <div class="item-top">${badge(t[0], t[1])}${badge(lv[0], lv[1])}${st ? badge(st[0], st[1]) : ''}${stateBadge}<span style="margin-left:auto;font-size:9px;color:var(--faint)">v${esc(it.version_no)}</span></div>
-    <h3>${esc(it.canonical_name)}</h3><p>${esc(it.text)}</p>
-    <div class="meta"><span>独立支持 ${esc(it.support_count)}</span><span>核验 ${esc((it.verification && it.verification.checked_units) || 0)}/${esc((it.verification && it.verification.total_units) || 0)}</span><span>${esc(it.scope && it.scope.label || '全部已有记录')}</span><span>${esc(fmt(it.generated_at))}</span></div>
-    ${withSteps && it.steps && it.steps.length ? `<div class="steps">${it.steps.slice(0, 4).map(s => `<div class="step"><time>${esc(fmt(s.observed_time))}</time>${esc(s.action)}${esc(s.object_label || '')}</div>`).join('')}</div>` : ''}
-    ${it.evidence_preview && it.evidence_preview.length ? `<div class="thumbs">${it.evidence_preview.slice(0, 3).map(thumb).join('')}</div>` : ''}
-  </article>`;
+const content = document.querySelector('#content');
+const tabs = [...document.querySelectorAll('[data-mode]')];
+let mode = 'profile';
+let viewRequest;
+let refreshing = false;
+
+function node(tag, text = '', className = '') {
+  const item = document.createElement(tag);
+  item.textContent = text;
+  item.className = className;
+  return item;
 }
-function render() {
-  const d = state.data;
-  if (!d) return;
-  $('#status').innerHTML = `<b><i class="dot"></i>数据在线</b><small>192.168.0.215:8765</small>`;
-  $('#scope').innerHTML = PRESETS.map(p => `<button class="chip ${state.preset === p.key ? 'active' : ''}" data-preset="${p.key}">${p.label}</button>`).join('') + `<span class="range">${esc(fmtRange(d.scope))}</span><span class="device">${esc((d.source && d.source.device_id) || 'phone-01')}</span>`;
-  const notices = (d.notices || []).slice(0, 3);
-  $('#notice').innerHTML = notices.length ? `<div class="notice">${notices.map(esc).join('<br>')}</div>` : '';
-  if (state.tab === 'overview') renderOverview(d);
-  if (state.tab === 'interest') renderInterest(d);
-  if (state.tab === 'intent') renderIntent(d);
-  if (state.tab === 'evidence') renderEvidence(d);
-  $$('.item').forEach(node => node.addEventListener('click', () => openDetail(node.dataset.version)));
-  $$('.chip').forEach(node => node.addEventListener('click', () => { state.preset = node.dataset.preset; load(); }));
-  $$('.tab').forEach(node => node.addEventListener('click', () => { state.tab = node.dataset.tab; $$('.tab').forEach(t => t.classList.toggle('active', t === node)); render(); }));
+function card(title, text = '') {
+  const item = node('article');
+  item.append(node('h2', title));
+  if (text) item.append(node('p', text, 'preference'));
+  return item;
 }
-function renderOverview(d) {
-  const c = d.counts || {};
-  const support = c.supported || 0, cand = c.candidates || 0, review = (c.needs_review || 0), neg = c.negated || 0;
-  const total = support + cand + review + neg || 1;
-  const p1 = Math.round(support / total * 100), p2 = Math.round((support + cand) / total * 100), p3 = Math.round((support + cand + review) / total * 100);
-  const max = Math.max(1, ...['interest', 'intent', 'pattern', 'preference'].map(t => supportedOf(t).length));
-  const kpi = [
-    ['有支持的结论', support, '达到类型门槛', '+', 'var(--blue)', 'var(--blue-soft)'],
-    ['候选 · 证据有限', cand, '不冒充确定结论', '○', 'var(--amber)', 'var(--amber-soft)'],
-    ['待复核 / 待更新', review + (c.needs_update || 0), '优先展示水位', '!', 'var(--rose)', 'var(--rose-soft)'],
-    ['用户否定', neg, '显式修正优先', '×', 'var(--muted)', '#f8fbff'],
-    ['支持单元', (d.stats && d.stats.profile_support_units) || 0, '去重后可审计', '◇', 'var(--cyan)', 'var(--cyan-soft)'],
-    ['证据链接', (d.stats && d.stats.profile_evidence_links) || 0, '事实/截图可定位', '↗', 'var(--violet)', 'var(--violet-soft)']
-  ];
-  const tops = topItems(5); const tmax = Math.max(1, ...tops.map(x => x.support_count));
-  $('#content').innerHTML = `
-    <div class="grid">${kpi.map(k => `<div class="kpi"><div class="k"><span>${esc(k[0])}</span><i style="color:${k[4]};background:${k[5]}">${k[3]}</i></div><div class="v">${k[1]}</div><div class="h">${esc(k[2])}</div></div>`).join('')}</div>
-    <div class="card"><div class="card-h"><div><h2>支持结构</h2><p>SUPPORT MIX</p></div></div><div class="two"><div class="ring" style="background:conic-gradient(var(--blue) 0 ${p1}%,var(--amber) ${p1}% ${p2}%,var(--rose) ${p2}% ${p3}%,#dfe9f7 ${p3}% 100%)"><div class="c"><b>${support}</b><span>有效结论</span><em>SUPPORTED</em></div></div><div class="legend">${[['有支持', support, 'var(--blue)'], ['候选', cand, 'var(--amber)'], ['待复核', review, 'var(--rose)'], ['用户否定', neg, 'var(--muted)']].map(x => `<div class="row"><i style="background:${x[2]}"></i>${x[0]}<b>${x[1]}</b></div>`).join('')}</div></div></div>
-    <div class="card"><div class="card-h"><div><h2>主题分布</h2><p>INTEREST / INTENT / PATTERN</p></div><a href="#" data-goto="interest">查看主题 →</a></div>
-      ${[['兴趣', 'interest', 'var(--blue)'], ['意图', 'intent', 'var(--violet)'], ['重复模式', 'pattern', 'var(--cyan)'], ['选择偏好', 'preference', 'var(--amber)']].map(x => `<div class="bar"><span class="lbl">${x[0]}</span><span class="track"><i class="fill" style="width:${Math.max(4, Math.round(supportedOf(x[1]).length / max * 100))}%;background:linear-gradient(90deg,${x[2]},#7dd3fc)"></i></span><span class="num">${supportedOf(x[1]).length}</span></div>`).join('')}</div>
-    <div class="card"><div class="card-h"><div><h2>支持单元排行</h2><p>TOP SUPPORT UNITS</p></div></div><div class="rank">${tops.map((x, i) => `<div class="row"><span class="no">${i + 1}</span><div class="body"><div class="line"><span>${esc(x.canonical_name)}</span><b>${x.support_count}</b></div><div class="track"><i class="fill" style="width:${Math.max(5, Math.round(x.support_count / tmax * 100))}%"></i></div></div></div>`).join('')}</div></div>
-    ${supportedOf('intent').length ? `<div class="card"><div class="card-h"><div><h2>近期目标</h2><p>ACTIVE INTENTS</p></div><a href="#" data-goto="intent">全部意图 →</a></div>${supportedOf('intent').slice(0, 2).map(x => itemCard(x, true)).join('')}</div>` : ''}
-    <div class="card"><div class="card-h"><div><h2>数据与水印</h2><p>SOURCE / WATERMARK</p></div></div>
-      <div class="ev"><div><b>源版本</b><small>${esc((d.watermark && d.watermark.source_run_id) || '—')} · state ${esc((d.watermark && d.watermark.source_state_version) || '—')}</small></div></div>
-      <div class="ev"><div><b>处理水位</b><small>stable seq ${esc((d.watermark && d.watermark.stable_seq) || '—')} / 数据时段 ${esc(fmt((d.watermark && d.watermark.data_start)))} ~ ${esc(fmt((d.watermark && d.watermark.data_end)))}</small></div></div>
-      <div class="ev"><div><b>模型</b><small>${esc((d.model_identity && d.model_identity.name) || 'qwen3-vl-8b-local:latest')}</small></div></div>
-      <div class="ev"><div><b>规则 / 提示词</b><small>${esc((d.watermark && d.watermark.rules_version) || '—')} / ${esc((d.watermark && d.watermark.prompt_version) || '—')}</small></div></div>
-    </div>`;
-  $$('[data-goto]').forEach(a => a.addEventListener('click', e => { e.preventDefault(); state.tab = a.dataset.goto; $$('.tab').forEach(t => t.classList.toggle('active', t.dataset.tab === state.tab)); render(); }));
+function date(value) {
+  if (!value) return '暂无记录';
+  const time = new Date(value);
+  return Number.isNaN(time.getTime()) ? value : time.toLocaleString();
 }
-function renderInterest(d) {
-  const sup = supportedOf('interest'), cand = d.candidates.filter(x => x.assertion_type === 'interest');
-  $('#content').innerHTML = `<div class="card"><div class="card-h"><div><h2>兴趣主题</h2><p>INTERESTS · 当前范围</p></div><a>${sup.length} 条有支持</a></div>${sup.length ? sup.map(x => itemCard(x)).join('') : `<div class="empty"><b>当前范围没有有支持的兴趣</b>可切到“全部”查看已构建范围；空范围不等于没有兴趣。</div>`}</div>` + (cand.length ? `<div class="card"><div class="card-h"><div><h2>候选</h2><p>CANDIDATES · 证据有限</p></div><a>${cand.length} 条</a></div>${cand.map(x => itemCard(x)).join('')}</div>` : '') ;
+async function request(path, options = {}) {
+  const response = await fetch(path, { cache: 'no-store', ...options });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(data.message || data.detail?.message ||
+    (typeof data.detail === 'string' ? data.detail : '') || 'HTTP ' + response.status);
+  return data;
 }
-function renderIntent(d) {
-  const intents = itemsOf('intent');
-  const count = stage => intents.filter(x => x.intent_stage === stage).length;
-  $('#content').innerHTML = `<div class="card"><div class="card-h"><div><h2>当前意图</h2><p>INTENT STAGES · 当前范围</p></div></div><div class="stage"><div><b style="color:var(--blue)">${count('in_progress')}</b><span>进行中</span></div><div><b style="color:var(--green)">${count('completed')}</b><span>已完成</span></div><div><b style="color:var(--muted)">${count('unknown')}</b><span>未知</span></div><div><b style="color:var(--rose)">${count('abandoned')}</b><span>放弃</span></div></div>${intents.length ? intents.map(x => itemCard(x, true)).join('') : `<div class="empty"><b>当前范围没有意图条目</b>普通浏览只产生候选，不会强行升级为目标。</div>`}</div>`;
+function filledText(row) {
+  return [row.text, row.label, row.title, row.summary, row.canonical_name].find((text) => typeof text === 'string' && text.trim());
 }
-function renderEvidence(d) {
-  const w = d.watermark || {}, s = d.source || {};
-  $('#content').innerHTML = `<div class="card"><div class="card-h"><div><h2>证据与数据源</h2><p>EVIDENCE / SOURCE</p></div></div>
-    ${[['API', '192.168.0.215:8765'], ['设备', s.device_id || 'phone-01'], ['当前范围', fmtRange(d.scope)], ['VLM', (d.model_identity && d.model_identity.name) || '—'], ['VLM digest', (d.model_identity && d.model_identity.digest) || '—'], ['规则版本', (d.profile && d.profile.rules_version) || w.rules_version || '—']].map(x => `<div class="ev"><div><b>${esc(x[0])}</b><small>${esc(x[1])}</small></div></div>`).join('')}</div>
-    <div class="card"><div class="card-h"><div><h2>证据索引</h2><p>TRACEABLE ASSERTIONS</p></div></div>${topItems(8).map((x, i) => `<div class="ev" data-version="${esc(x.version_id)}" style="cursor:pointer"><span class="no" style="width:16px;color:var(--blue)">${i + 1}</span><div><b>${esc(x.canonical_name)}</b><small>${esc((TYPE[x.assertion_type] || ['主题'])[0])} · 支持 ${x.support_count} · 证据 ${(x.evidence_preview || []).length}</small></div></div>`).join('')}</div>
-    <div class="card"><div class="card-h"><div><h2>用户明确记忆</h2><p>USER MEMORY</p></div></div>${(d.memories || []).length ? d.memories.map(m => `<div class="mem"><p>${esc(m.statement_text)}</p><small>自 ${esc(fmt(m.effective_from))} 起${m.effective_to ? `至 ${esc(fmt(m.effective_to))}` : '（撤销前持续）'}</small></div>`).join('') : `<div class="empty" style="padding:16px">当前没有生效中的用户明确记忆。</div>`}</div>
-    <div class="card"><div class="card-h"><div><h2>数据说明</h2><p>LIMITS</p></div></div><p style="font-size:10px;line-height:1.8;color:var(--muted)">本页只读画像 API，不修改画像、不删除事件、不触发分析。默认“全部已有记录”；24 小时范围在源数据滚出后可能为空，空范围不代表没有兴趣。</p></div>`;
-  $$('.ev[data-version]').forEach(node => node.addEventListener('click', () => openDetail(node.dataset.version)));
+function list(container, values) {
+  if (!values.length) return;
+  const items = node('ul');
+  values.forEach((value) => items.append(node('li', value)));
+  container.append(items);
 }
-async function openDetail(versionId) {
-  if (!versionId) return;
-  $('#overlay').classList.add('show'); $('#modal').innerHTML = `<div class="empty">读取结论版本…</div>`;
-  try {
-    const d = await fetch(`/api/profile/assertions/${encodeURIComponent(versionId)}`).then(r => r.json());
-    const t = TYPE[d.assertion_type] || ['主题', 'interest'];
-    const lv = LEVEL[d.support_level] || ['有支持', 'ok'];
-    const evs = (d.evidence || []).filter(e => e.role === 'support');
-    $('#modal').innerHTML = `<div class="modal-h"><button id="back">←</button><h2>${esc(d.canonical_name)}</h2><em>v${esc(d.version_no)}</em></div>
-      <div class="item-top">${badge(t[0], t[1])}${badge(lv[0], lv[1])}${d.assertion_type === 'intent' ? badge((STAGE[d.intent_stage] || STAGE.unknown)[0], (STAGE[d.intent_stage] || STAGE.unknown)[1]) : ''}</div>
-      <div class="detail-text" style="margin-top:9px">${esc(d.text)}</div>
-      <div class="ev"><div><b>范围 / 版本</b><small>${esc((d.scope && d.scope.label) || d.scope_label || '—')} · v${esc(d.version_no)} · ${esc(d.validity)}</small></div></div>
-      <div class="ev"><div><b>核验</b><small>支持单元 ${esc(d.support_count)} · 核验 ${esc((d.verification && d.verification.checked_units) || 0)}/${esc((d.verification && d.verification.total_units) || 0)} · ${esc((d.verification && d.verification.coverage_note) || '')}</small></div></div>
-      <div style="margin-top:10px"><b style="font-size:12px">支持证据 ${evs.length}</b>${evs.slice(0, 18).map(e => `<div class="ev">${e.sha256 ? `<div class="thumb"><img src="${esc(e.thumb_url || `/api/profile/evidence/${e.sha256}/thumbnail?w=320`)}" loading="lazy" alt=""><span>${esc(e.event_id || '')}</span></div>` : ''}<div><b>${esc(e.evidence_type === 'frame' ? '截图' : '事实')} · ${esc(fmt(e.observed_time))}</b><small>${esc(e.event_summary || e.fact_text || '')}</small></div></div>`).join('')}</div>
-      ${(d.alternatives || []).length ? `<div style="margin-top:10px"><b style="font-size:12px">备选解释</b>${d.alternatives.map(x => `<div class="ev"><div><small>${esc(x)}</small></div></div>`).join('')}</div>` : ''}
-      <button class="close" id="close">关闭</button>`;
-    $('#back').addEventListener('click', closeModal); $('#close').addEventListener('click', closeModal);
-  } catch (e) { $('#modal').innerHTML = `<div class="empty error"><b>读取失败</b>${esc(e.message)}<br><button id="close">关闭</button></div>`; $('#close').addEventListener('click', closeModal); }
+
+async function profile(signal) {
+  const [profileResult, legacyResult] = await Promise.allSettled([
+    request('/api/mobile/profile', { signal }), request('/api/profile/overview?preset=all&auto=0', { signal }),
+  ]);
+  if (signal.aborted) return;
+  const data = profileResult.value || {};
+  const long = data.long || {};
+  const preference = card('LUPE 长期偏好', long.text ||
+    (profileResult.status === 'rejected' ? profileResult.reason.message : '还没有同步的长期偏好。'));
+  if (long.version != null) preference.append(node('p', '版本 ' + long.version + ' · ' + date(long.created_at), 'muted'));
+  list(preference, (long.assertions || []).filter((row) => row.status !== 'inactive').map(filledText).filter(Boolean).slice(0, 12));
+  const short = data.short || {};
+  content.replaceChildren(preference, card('短期焦点', short.summary || '当前没有活跃的短期意图。'));
+  const legacy = legacyResult.value;
+  if (!legacy) return;
+  const snapshot = card('画像概览');
+  const values = [...(legacy.supported || []), ...(legacy.candidates || [])];
+  list(snapshot, values.map(filledText).filter(Boolean).slice(0, 12));
+  if (!snapshot.querySelector('ul')) snapshot.append(node('p', '暂无已生成的画像条目。', 'muted'));
+  content.append(snapshot);
 }
-function closeModal() { $('#overlay').classList.remove('show'); }
-async function load() {
-  $('#content').innerHTML = `<div class="empty"><b>正在连接画像雷达…</b>读取 /api/profile/overview?preset=${esc(state.preset)}&auto=0</div>`;
-  try {
-    const res = await fetch(`/api/profile/overview?preset=${encodeURIComponent(state.preset)}&auto=0`);
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    state.data = await res.json();
-    render();
-  } catch (e) {
-    $('#content').innerHTML = `<div class="empty error"><b>连接失败</b>${esc(e.message)}<br>请确认手机/电脑与 192.168.0.215 同网，且 8765 可访问。<br><button id="retry">重新加载</button></div>`;
-    $('#retry').addEventListener('click', load);
-    $('#status').innerHTML = `<b style="color:var(--amber)"><i class="dot"></i>离线</b><small>192.168.0.215:8765</small>`;
+
+async function events(signal, cursor = 0, scope = {}) {
+  const args = new URLSearchParams({ cursor: String(cursor), limit: '12', ...scope });
+  const result = await request('/api/mobile/events?' + args, { signal });
+  if (signal.aborted) return;
+  if (!cursor) {
+    content.replaceChildren(node('p', '共 ' + result.total + ' 条事件', 'muted'));
+    if (!result.events.length) content.append(card('还没有事件', '等待当前数据源同步后刷新。'));
+  }
+  result.events.forEach((event) => {
+    const item = card(event.summary);
+    item.append(node('p', date(event.first_seen) + ' · ' + event.frame_count + ' 张截图', 'muted'));
+    const details = node('details');
+    details.append(node('summary', '查看事件细节'));
+    details.addEventListener('toggle', async () => {
+      if (!details.open || details.dataset.loaded) return;
+      details.dataset.loaded = '1';
+      try {
+        const detail = await request('/api/mobile/events/' + encodeURIComponent(event.run_id) + '/' +
+          encodeURIComponent(event.event_id), { signal });
+        list(details, detail.facts || []);
+        if (detail.frames?.[0]?.thumbnail) {
+          const image = node('img');
+          image.alt = '事件截图预览';
+          image.loading = 'lazy';
+          image.src = detail.frames[0].thumbnail;
+          details.append(image);
+        }
+      } catch (error) {
+        if (!signal.aborted) details.append(node('p', error.message, 'error'));
+        delete details.dataset.loaded;
+      }
+    });
+    item.append(details);
+    content.append(item);
+  });
+  if (result.next_cursor >= 0) {
+    const more = node('button', '加载更多');
+    more.addEventListener('click', async () => {
+      more.disabled = true;
+      try {
+        await events(signal, result.next_cursor, { run_id: result.source.run_id, snapshot_id: result.source.snapshot_id });
+        more.remove();
+      } catch (error) {
+        if (!signal.aborted) content.append(node('p', error.message, 'error'));
+        more.disabled = false;
+      }
+    });
+    content.append(more);
   }
 }
-$('#overlay').addEventListener('click', e => { if (e.target === $('#overlay')) closeModal(); });
-load();
+
+async function suggestions(signal) {
+  const data = await request('/api/mobile/proactive/suggestions?limit=12', { signal });
+  if (signal.aborted) return;
+  content.replaceChildren();
+  if (!data.suggestions.length) content.append(card('当前没有待处理建议', '达到主动介入条件时会在这里显示。'));
+  data.suggestions.forEach((suggestion) => {
+    const item = card(suggestion.purpose || suggestion.task || '主动建议', suggestion.response || '');
+    const controls = node('div', '', 'controls');
+    const feedback = node('p', '', 'muted');
+    for (const [action, text] of [['accept', '接受'], ['reject', '拒绝']]) {
+      const button = node('button', text, action === 'accept' ? 'primary' : '');
+      button.addEventListener('click', async () => {
+        controls.querySelectorAll('button').forEach((control) => { control.disabled = true; });
+        feedback.textContent = '正在保存…';
+        try {
+          const result = await request('/api/mobile/proactive/suggestions/' + encodeURIComponent(suggestion.id) + '/feedback', {
+            method: 'POST', headers: { 'Content-Type': 'application/json' }, signal,
+            body: JSON.stringify({ action, reason: action === 'reject' ? 'other' : '' }),
+          });
+          feedback.textContent = action === 'accept' ? '已接受' : '已拒绝';
+          controls.remove();
+          list(item, (result.suggestion?.draft?.sections || []).map((section) =>
+            typeof section === 'string' ? section : filledText(section)).filter(Boolean));
+        } catch (error) {
+          if (!signal.aborted) feedback.textContent = error.message;
+          controls.querySelectorAll('button').forEach((control) => { control.disabled = false; });
+        }
+      });
+      controls.append(button);
+    }
+    item.append(controls, feedback);
+    content.append(item);
+  });
+}
+
+async function refresh() {
+  viewRequest?.abort();
+  const controller = new AbortController();
+  viewRequest = controller;
+  const { signal } = controller;
+  refreshing = true;
+  content.replaceChildren(node('p', '正在读取…', 'muted'));
+  try {
+    await { profile, events, suggestions }[mode](signal);
+  } catch (error) {
+    if (!signal.aborted) content.replaceChildren(node('p', error.message, 'error'));
+  } finally {
+    if (viewRequest === controller) refreshing = false;
+  }
+}
+tabs.forEach((tab, index) => {
+  tab.addEventListener('click', () => {
+    mode = tab.dataset.mode;
+    tabs.forEach((item) => item.setAttribute('aria-selected', String(item === tab)));
+    content.setAttribute('aria-labelledby', tab.id);
+    refresh();
+  });
+  tab.addEventListener('keydown', (event) => {
+    if (!['ArrowLeft', 'ArrowRight'].includes(event.key)) return;
+    event.preventDefault();
+    const next = tabs[(index + (event.key === 'ArrowLeft' ? -1 : 1) + tabs.length) % tabs.length];
+    next.focus();
+    next.click();
+  });
+});
+document.querySelector('#refresh').addEventListener('click', () => { if (!refreshing) refresh(); });
+request('/api/mobile/status').then((data) => {
+  if (data.light_touch) {
+    let last = '';
+    setInterval(async () => {
+      if (document.hidden) return;
+      try {
+        const { suggestions = [] } = await request('/api/mobile/proactive/suggestions?limit=1');
+        const newest = suggestions[0]?.id || '';
+        const tab = document.querySelector('[data-mode="suggestions"]');
+        if (tab) tab.textContent = newest ? '主动建议 · 有待处理' : '主动建议';
+        if (newest && newest !== last && mode === 'suggestions' && !refreshing) refresh();
+        last = newest;
+      } catch {
+        // The mobile view remains usable during a disconnected poll.
+      }
+    }, 15000);
+  }
+  const snapshot = data.source;
+  document.querySelector('#source').textContent = snapshot ?
+    snapshot.device_id + ' · ' + date(snapshot.data_end) + ' · ' + snapshot.frame_count + ' 张截图' :
+    '当前还没有可读的数据源。';
+}).catch(() => { document.querySelector('#source').textContent = '无法读取数据源状态。'; });
+refresh();
 </script>
 </body>
 </html>

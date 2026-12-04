@@ -32,14 +32,22 @@ class ModelCallError(RuntimeError):
         super().__init__(message)
 
 
+class EntryContinuityConflict(ValueError):
+    """入口匹配提示与模型的新事件判断冲突，可延后判断。"""
+
+    code = "entry_continuity_conflict"
+
+
 class ModelResponseError(RuntimeError):
     """修复重试耗尽仍无合法业务响应。"""
 
     def __init__(self, message: str, *, stage: str, call_ids: list[str] | None = None,
-                 raw_responses: list[str] | None = None) -> None:
+                 raw_responses: list[str] | None = None,
+                 validation_code: str = "") -> None:
         self.stage = stage
         self.call_ids = list(call_ids or [])
         self.raw_responses = list(raw_responses or [])
+        self.validation_code = validation_code
         super().__init__(message)
 
 
@@ -549,6 +557,7 @@ class EventJudge:
                     raise ModelResponseError(
                         f"结构化响应修复重试耗尽：{exc}", stage=stage,
                         call_ids=observer.call_ids, raw_responses=raw_responses,
+                        validation_code=getattr(exc, "code", ""),
                     ) from exc
                 repairs += 1
                 context["validation_requirement"] = (

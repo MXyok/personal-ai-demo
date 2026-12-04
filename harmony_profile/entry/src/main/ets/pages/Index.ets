@@ -3,10 +3,12 @@ import { ProfileApi } from '../service/ProfileApi';
 import {
   EMPTY_DETAIL,
   MemoryInfo,
+  ProactiveSuggestion,
   ProfileDetail,
   ProfileItem,
   ProfileOverview,
   ScopePreset,
+  SuggestionDraft,
   TabItem
 } from '../model/ProfileModels';
 import { Theme } from '../theme/Theme';
@@ -42,9 +44,56 @@ struct Index {
   @State detailVisible: boolean = false;
   @State detailError: string = '';
   @State showCandidates: boolean = false;
+  @State suggestion: ProactiveSuggestion | null = null;
+  @State suggestionSending: boolean = false;
+  @State suggestionError: string = '';
+  @State suggestionDraft: SuggestionDraft | null = null;
+  private suggestionLoading: boolean = false;
 
   aboutToAppear(): void {
     this.load();
+  }
+
+  onPageShow(): void {
+    this.loadSuggestion();
+  }
+
+  private async loadSuggestion(): Promise<void> {
+    if (this.suggestionLoading || this.suggestionSending || this.suggestionDraft !== null) {
+      return;
+    }
+    this.suggestionLoading = true;
+    try {
+      const suggestions: ProactiveSuggestion[] = await ProfileApi.suggestions();
+      this.suggestion = suggestions.length > 0 ? suggestions[0] : null;
+      this.suggestionError = '';
+    } catch (_) {
+      this.suggestion = null;
+    } finally {
+      this.suggestionLoading = false;
+    }
+  }
+
+  private async sendSuggestionFeedback(action: string, reason: string): Promise<void> {
+    const current: ProactiveSuggestion | null = this.suggestion;
+    if (current === null || this.suggestionSending) {
+      return;
+    }
+    this.suggestionSending = true;
+    this.suggestionError = '';
+    try {
+      const result: ProactiveSuggestion = await ProfileApi.suggestionFeedback(current.id, action, reason);
+      this.suggestion = null;
+      this.suggestionDraft = result.draft || null;
+    } catch (err) {
+      if (this.errorText(err as Object) === 'HTTP 409') {
+        this.suggestion = null;
+      } else {
+        this.suggestionError = '反馈暂未保存。';
+      }
+    } finally {
+      this.suggestionSending = false;
+    }
   }
 
   private errorText(err: Object): string {
@@ -55,6 +104,7 @@ struct Index {
   }
 
   private async load(): Promise<void> {
+    this.loadSuggestion();
     this.loading = true;
     this.error = '';
     try {
@@ -709,6 +759,59 @@ struct Index {
     .width('100%')
   }
 
+  @Builder
+  SuggestionCard() {
+    Column({ space: 7 }) {
+      if (this.suggestionDraft !== null) {
+        Text(this.suggestionDraft.title)
+          .fontWeight(FontWeight.Medium)
+          .fontColor(Theme.ink)
+        ForEach(this.suggestionDraft.sections, (section: string) => {
+          Text(section)
+            .fontSize(13)
+            .fontColor(Theme.inkSoft)
+        }, (section: string) => section)
+        Button('关闭提纲')
+          .fontSize(12)
+          .onClick(() => {
+            this.suggestionDraft = null;
+          })
+      } else if (this.suggestion !== null) {
+        Text(this.suggestion.purpose)
+          .fontWeight(FontWeight.Medium)
+          .fontColor(Theme.ink)
+        Text(this.suggestion.response)
+          .fontSize(13)
+          .fontColor(Theme.inkSoft)
+        Row({ space: 6 }) {
+          Button('查看提纲')
+            .fontSize(12)
+            .enabled(!this.suggestionSending)
+            .onClick(() => this.sendSuggestionFeedback('accept', ''))
+          Button('稍后')
+            .fontSize(12)
+            .enabled(!this.suggestionSending)
+            .onClick(() => this.sendSuggestionFeedback('ignore', 'busy'))
+          Button('不需要')
+            .fontSize(12)
+            .enabled(!this.suggestionSending)
+            .onClick(() => this.sendSuggestionFeedback('reject', 'no_need'))
+        }
+        if (this.suggestionError) {
+          Text(this.suggestionError)
+            .fontSize(12)
+            .fontColor(Theme.rose)
+        }
+      }
+    }
+    .alignItems(HorizontalAlign.Start)
+    .width('100%')
+    .padding(12)
+    .backgroundColor(Theme.surface)
+    .borderRadius(Theme.radiusSmall)
+    .border({ width: 1, color: Theme.line })
+  }
+
   // ------------------------------------------------------------------ 页面
   build() {
     Stack({ alignContent: Alignment.TopStart }) {
@@ -730,6 +833,10 @@ struct Index {
 
           Scroll() {
             Column({ space: 12 }) {
+              if ((this.selectedTab === 0 || this.selectedTab === 2) &&
+                  (this.suggestion !== null || this.suggestionDraft !== null)) {
+                this.SuggestionCard()
+              }
               if (this.selectedTab === 0) {
                 this.OverviewTab()
               } else if (this.selectedTab === 1) {
@@ -765,4 +872,3 @@ struct Index {
     .backgroundColor(Theme.bg)
   }
 }
-

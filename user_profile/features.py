@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import Any
 
 from user_profile import taxonomy
+from user_profile.entry import trace_entry
 from user_profile.layout import side_for_text
 from user_profile.scope import AnalysisScope
 from retrieval.source import SourceData
@@ -61,6 +62,7 @@ class Observation:
     comparison_dimensions: list[str] = field(default_factory=list)
     has_comparison: bool = False
     has_choice: bool = False
+    entry: dict[str, Any] | None = None
     intent: dict[str, Any] | None = None
 
     def public(self) -> dict[str, Any]:
@@ -82,6 +84,7 @@ class Observation:
             "disclaimer": self.disclaimer,
             "completion": self.completion,
             "comparison_dimensions": self.comparison_dimensions,
+            "entry": self.entry,
             "intent": self.intent,
         }
 
@@ -158,6 +161,8 @@ def build_observations(data: SourceData, scope: AnalysisScope) -> list[Observati
         facts = data.facts_by_event.get(event_id) or []
         if not facts:
             continue
+        members = data.event_members.get(event_id, [])
+        positions = {fid: i for i, fid in enumerate(members)}
         text = event_text(data, event, facts)
         for fact in facts:
             payload = fact.get("fact") or {}
@@ -234,6 +239,31 @@ def build_observations(data: SourceData, scope: AnalysisScope) -> list[Observati
                 attribution_conflict=attribution_conflict,
                 speaker_side=str(speaker.get("side") or "unknown"),
             )
+            primary_id = primary.get("frame_id")
+            entry = None
+            if subject == "机主" and action_kind in {"open", "view"} and primary_id in positions:
+                entry = trace_entry(data, members, positions[primary_id], object_label, scope)
+            if entry:
+                if entry["source"] == "search":
+                    title = entry["title"]
+                    intent = {
+                        "key": "search_read_" + hashlib.sha256(title.encode()).hexdigest()[:20],
+                        "label": f"从搜索结果查阅《{title}》", "scene": scene,
+                        "goal_hit": True, "entry": entry,
+                    }
+                    if entry["frame_id"] not in frame_ids:
+                        frame_ids.append(entry["frame_id"])
+                        frames_meta.append(frames[entry["frame_id"]])
+                    abandon = False
+                else:
+                    intent = None
+            elif action_kind in {"open", "view"} and not chat_like:
+                # 保留事实自身的显式计划，屏幕内其他人的计划不计入本次动作。
+                intent = taxonomy.extract_intent_target(
+                    "", action="查看", object_label=object_label, result=result, summary="",
+                ) if result else None
+            if subject != "机主":
+                intent = None
             shas = [str(item.get("sha256") or "") for item in frames_meta if item.get("sha256")]
             obs = Observation(
                 run_id=str(event["run_id"]),
@@ -276,6 +306,7 @@ def build_observations(data: SourceData, scope: AnalysisScope) -> list[Observati
                 comparison_dimensions=dims,
                 has_comparison=taxonomy.has_comparison(text),
                 has_choice=taxonomy.has_choice(text),
+                entry=entry,
                 intent=intent,
             )
             observations.append(obs)
@@ -328,6 +359,7 @@ def event_feature_payload(observation: Observation) -> dict[str, Any]:
         "has_comparison": observation.has_comparison,
         "has_choice": observation.has_choice,
         "chain_root": observation.chain_root,
+        "entry": observation.entry,
         "rules_version": taxonomy.RULES_VERSION,
     }
 

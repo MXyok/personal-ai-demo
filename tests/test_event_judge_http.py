@@ -4,9 +4,10 @@ from __future__ import annotations
 import json
 import tempfile
 import unittest
+from unittest.mock import patch
 from pathlib import Path
 
-from tests._fake import FakeServer, vlm_payload
+from tests._fake import FakeServer
 from tests.event_helpers import make_deterministic_data, make_settings
 from tools.event_engine import EventEngine, ModelFailure
 from tools.event_ingest import load_manifest
@@ -15,13 +16,27 @@ from tools.event_store import EventStore
 
 def _context(body: bytes) -> dict:
     payload = json.loads(body)
-    return json.loads(payload["messages"][-1]["content"])
+    content = payload["messages"][-1]["content"]
+    if isinstance(content, list):
+        content = next(item["text"] for item in content if item["type"] == "text")
+    return json.loads(content)
 
 
-def _tags(name: str = "fake-model", digest: str = "fake-digest-v1"):
-    return {"models": [{"name": name, "model": name, "digest": digest,
-                        "size": 123, "modified_at": "2026-11-10T00:00:00Z",
-                        "details": {"family": "fake"}}]}
+def _models(name: str = "fake-model", digest: str = "fake-digest-v1"):
+    return {"object": "list", "data": [
+        {"id": name, "object": "model", "root": name, "digest": digest}
+    ]}
+
+
+def vlm_payload(content: str, *, done_reason: str = "stop", eval_count: int = 150,
+                prompt_eval_count: int = 1200) -> dict:
+    return {
+        "model": "fake-model",
+        "choices": [{"index": 0, "message": {"role": "assistant", "content": content},
+                     "finish_reason": done_reason}],
+        "usage": {"prompt_tokens": prompt_eval_count, "completion_tokens": eval_count,
+                  "total_tokens": prompt_eval_count + eval_count},
+    }
 
 
 class JudgeHTTPTests(unittest.TestCase):
@@ -86,8 +101,8 @@ class JudgeHTTPTests(unittest.TestCase):
                 return vlm_payload('{"summary":"查看页面1和页面2。"}'), 200
             return vlm_payload('{"error":"unknown task"}'), 200
 
-        with FakeServer({("GET", "/api/tags"): lambda body, headers: (_tags(), 200),
-                         ("POST", "/api/chat"): route}) as server:
+        with FakeServer({("GET", "/v1/models"): lambda body, headers: (_models(), 200),
+                         ("POST", "/v1/chat/completions"): route}) as server:
             settings = self._settings(server.base_url)
             engine = EventEngine(settings)
             batch = load_manifest(settings, self.manifest)
@@ -112,6 +127,72 @@ class JudgeHTTPTests(unittest.TestCase):
                 settings, "http", outcome.run_id
             )
             self.assertTrue(report.ok, report["errors"])
+
+    def test_entry_conflict_defers_then_next_frame_resolves(self):
+        manifest = make_deterministic_data(self.root, [
+            {"name": f"d{i}.jpg", "capture_time": f"2026-11-10T10:00:0{i}+08:00",
+             "description": f"页面{i}"} for i in range(1, 4)
+        ])
+        from tools.event_context import build_pair_context
+
+        def with_hint(*args, **kwargs):
+            context, trim = build_pair_context(*args, **kwargs)
+            if int(kwargs["current"]["seq"]) == 2:
+                context["entry_correspondence"] = {"previous_contains_current_terms": True}
+            return context, trim
+
+        def route(body, headers):
+            context = _context(body)
+            if context["task"] == "render_summary":
+                return vlm_payload('{"summary":"查看页面内容。"}'), 200
+            initial = context["task"] == "initialize_event"
+            current = context["frame"] if initial else context["current"]
+            seq = int(current["seq"])
+            answer = {
+                "basis": "进入详情页面" if seq == 2 else "同一页面继续查看",
+                "previous_app": "应用A", "previous_page": "content", "previous_object": "页面",
+                "current_app": "应用A", "current_page": "content", "current_object": "页面",
+                "content_subject": "", "owner_action": "查看", "ocr_query": "",
+                "fact_changes": [{"op": "add", "scope": "new" if seq == 2 else "current",
+                                  "target_fact_id": "",
+                                  "fact": {"subject": "机主", "action": "查看",
+                                           "object": "页面", "result": "显示"},
+                                  "evidence_frame_ids": [current["frame_id"]]}],
+            }
+            if not initial:
+                answer.update(action="new" if seq == 2 else "same",
+                              new_event_start_frame_id=current["frame_id"] if seq == 2 else "",
+                              continues_from="", uncertainty_reason="")
+            return vlm_payload(json.dumps(answer, ensure_ascii=False)), 200
+
+        with FakeServer({("GET", "/v1/models"): lambda b, h: (_models(), 200),
+                         ("POST", "/v1/chat/completions"): route}) as server:
+            settings = self._settings(server.base_url)
+            engine = EventEngine(settings)
+            ingested = engine.ingest(load_manifest(settings, manifest), stream_id="defer", device_id="defer")
+            with patch("tools.event_engine.build_pair_context", side_effect=with_hint):
+                outcome = engine.run("defer", run_id=ingested.run_id, limit=2)
+                store = EventStore(settings)
+                checkpoint = store.checkpoint(outcome.run_id)
+                self.assertEqual(checkpoint["observed_seq"], 2)
+                self.assertEqual(checkpoint["stable_seq"], 1)
+                pending = store.query_one("SELECT * FROM pending_intervals WHERE status='open'")
+                observation = json.loads(pending["observations_json"])[0]
+                self.assertEqual(observation["fact_changes"], [])
+                self.assertIn("自动待定", observation["uncertainty_reason"])
+                calls = store.query("SELECT * FROM call_attempts WHERE stage='pair'")
+                self.assertEqual(len(calls), 3)
+                self.assertTrue(all(call["status"] == "invalid" for call in calls))
+                self.assertTrue(all(call["response_raw"] for call in calls))
+                self.assertEqual(store.query_one("SELECT COUNT(*) n FROM failures")["n"], 0)
+                self.assertEqual(store.query_one("SELECT status FROM frame_assignments WHERE frame_id=?",
+                                                (observation["frame_id"],))["status"], "pending")
+                outcome = engine.run("defer", run_id=outcome.run_id)
+                checkpoint = store.checkpoint(outcome.run_id)
+                self.assertEqual(checkpoint["observed_seq"], 3)
+                self.assertEqual(checkpoint["stable_seq"], 3)
+                self.assertFalse(store.query("SELECT * FROM pending_intervals WHERE status='open'"))
+                self.assertEqual(store.get_stream("defer")["status"], "active")
 
     def test_invalid_history_reference_exhausts_repairs_and_pauses(self):
         def route(body, headers):
@@ -147,8 +228,8 @@ class JudgeHTTPTests(unittest.TestCase):
                 return vlm_payload(json.dumps(answer, ensure_ascii=False)), 200
             return vlm_payload('{"summary":"查看页面。"}'), 200
 
-        with FakeServer({("GET", "/api/tags"): lambda body, headers: (_tags(), 200),
-                         ("POST", "/api/chat"): route}) as server:
+        with FakeServer({("GET", "/v1/models"): lambda body, headers: (_models(), 200),
+                         ("POST", "/v1/chat/completions"): route}) as server:
             settings = self._settings(server.base_url)
             settings.set("events.inference.format_repair_retries", 1)
             engine = EventEngine(settings)
